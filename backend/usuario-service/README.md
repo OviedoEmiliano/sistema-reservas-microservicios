@@ -6,7 +6,7 @@ Microservicio de gestión de usuarios del sistema de Reservas. Implementa el CRU
 
 ## Estado
 
-✅ **Funcional y cubierto por tests:** CRUD completo, hashing de contraseñas con BCrypt, documentación interactiva con Swagger UI, tests unitarios (Mockito), tests de capa web (`@WebMvcTest`), tests de integración con contenedor real (Testcontainers) y pipeline de CI en GitHub Actions.
+✅ **Funcional y cubierto por tests:** CRUD completo, hashing de contraseñas con BCrypt, documentación interactiva con Swagger UI, migraciones con Flyway, tests unitarios (Mockito), tests de capa web (`@WebMvcTest`), tests de integración con contenedor real (Testcontainers), cobertura medida con JaCoCo y pipeline de CI en GitHub Actions.
 
 ---
 
@@ -14,6 +14,7 @@ Microservicio de gestión de usuarios del sistema de Reservas. Implementa el CRU
 
 * **Lenguaje y framework:** Java 25 / Spring Boot 4.1.1 (Spring Web MVC)
 * **Persistencia:** Spring Data JPA + PostgreSQL (driver oficial)
+* **Migraciones:** Flyway (SQL versionado), con Hibernate en modo `validate`
 * **Seguridad:** Spring Security Crypto (`BCryptPasswordEncoder`), sin activar Spring Security completo
 * **Mapeo:** MapStruct 1.5.5 (generación en tiempo de compilación)
 * **Boilerplate:** Lombok
@@ -21,8 +22,8 @@ Microservicio de gestión de usuarios del sistema de Reservas. Implementa el CRU
 * **Documentación:** Springdoc OpenAPI (Swagger UI)
 * **Manejo de errores:** `@RestControllerAdvice` con respuestas `ProblemDetail` (RFC 9457, que reemplaza a la RFC 7807)
 * **Testing:** JUnit 5, Mockito, AssertJ, MockMvc y Testcontainers (PostgreSQL 16 Alpine)
+* **Cobertura:** JaCoCo 0.8.15
 * **CI/CD:** GitHub Actions
-* **Migraciones:** Flyway (SQL versionado), con Hibernate en modo \validate``
 
 ## Configuración
 
@@ -34,9 +35,10 @@ spring.datasource.username=postgres
 spring.datasource.password=${DB_PASSWORD}
 ```
 
-Requiere la variable de entorno `DB_PASSWORD` seteada con la contraseña real de tu instancia de PostgreSQL. 
-La base reservas_usuarios_db debe existir y estar vacía; las tablas las crea Flyway al arrancar. 
-Hibernate solo valida el esquema (spring.jpa.hibernate.ddl-auto=validate).
+Requiere la variable de entorno `DB_PASSWORD` seteada con la contraseña real de tu instancia de PostgreSQL.
+La base `reservas_usuarios_db` debe existir y estar vacía; las tablas las crea Flyway al arrancar.
+Hibernate solo valida el esquema (`spring.jpa.hibernate.ddl-auto=validate`).
+
 ### Puerto
 
 El servicio corre por defecto en `8081`.
@@ -71,15 +73,25 @@ Los scripts están en `src/main/resources/db/migration` y se aplican en orden al
 
 ```bash
 cd backend/usuario-service
-./mvnw test
+./mvnw test     # corre todos los tests
+./mvnw verify   # además genera el reporte de cobertura y exige el mínimo
 ```
 
-* **Unitarios (`UsuarioServiceTest`):** prueban la lógica de negocio de forma aislada (normalización de email, hashing de contraseñas, detección de duplicados y llamadas al mapper) con Mockito. No requieren base de datos.
+* **Unitarios de entidad (`UsuarioTest`):** prueban `equals` y `hashCode` de `Usuario` sin Spring ni mocks, incluido un proxy de Hibernate simulado con una subclase anónima.
+* **Unitarios de servicio (`UsuarioServiceTest`):** prueban la lógica de negocio de forma aislada (normalización de email, hashing de contraseñas, detección de duplicados y llamadas al mapper) con Mockito. No requieren base de datos.
 * **Capa web (`UsuarioControllerWebTest`):** pruebas de *slice* con `@WebMvcTest` y `MockMvc`, con el service mockeado. Validan códigos HTTP, validación de entrada, restricción de campos ordenables y serialización de errores `ProblemDetail`. No requieren base de datos ni Docker.
 * **Integración con BD real (`UsuarioControllerIntegrationTest`):** pruebas con `@SpringBootTest` y **Testcontainers** (`PostgreSQLContainer("postgres:16-alpine")`), con un contenedor efímero conectado mediante `@ServiceConnection`, para garantizar fidelidad con la base de datos real.
 * **CI:** pipeline en GitHub Actions (`.github/workflows/usuario-service-ci.yml`) que compila y ejecuta toda la suite en cada push y pull request.
 
 > **Nota:** la suite de integración usa `@Testcontainers(disabledWithoutDocker = true)`. En entornos sin Docker esos tests se omiten (figuran como *skipped*) y solo corren los unitarios y los de capa web. Con Docker disponible, por ejemplo en GitHub Actions, se ejecutan automáticamente.
+
+### Cobertura (JaCoCo)
+
+* `./mvnw verify` genera el reporte en `target/site/jacoco/index.html`.
+* El build exige un mínimo de **95% de instrucciones** y **80% de ramas** a nivel de proyecto, por debajo de la cobertura actual (99% y 85%), para detectar retrocesos sin exigir el 100%.
+* Se excluyen de la medición el código generado (`*MapperImpl` de MapStruct y lo generado por Lombok, vía `lombok.config`) y la clase `main`.
+* En CI el reporte se publica como artefacto (`jacoco-usuario-service`), disponible al final de cada ejecución de GitHub Actions.
+* Alcanzar el mínimo requiere Docker: sin él se omiten los tests de integración y la cobertura local queda por debajo de la real.
 
 ## Modelo de datos
 
@@ -90,10 +102,10 @@ cd backend/usuario-service
 | `id`                 | `Long`          | Clave primaria, autoincremental (IDENTITY)                                                                               |
 | `nombre`             | `String`        | Not Null, longitud máxima 50                                                                                             |
 | `apellido`           | `String`        | Not Null, longitud máxima 50                                                                                             |
-| `email`              | `String`        | Not Null, único, normalizado a minúsculas, longitud máxima 100, constraint: uk_usuarios_email                            |
+| `email`              | `String`        | Not Null, único, normalizado a minúsculas, longitud máxima 100, constraint: `uk_usuarios_email`                          |
 | `password`           | `String`        | Not Null, hasheado con BCrypt (la entrada admite entre 8 caracteres y 72 bytes)                                          |
 | `nroCelular`         | `String`        | Not Null, solo dígitos (entre 8 y 15 caracteres), columna máx. 20                                                        |
-| `rol`                | `Rol` (enum)    | Not Null, persistido como STRING (`ROLE_CLIENTE`, `ROLE_ADMIN`), por defecto `ROLE_CLIENTE`, constraint: ck_usuarios_rol |
+| `rol`                | `Rol` (enum)    | Not Null, persistido como STRING (`ROLE_CLIENTE`, `ROLE_ADMIN`), por defecto `ROLE_CLIENTE`, constraint: `ck_usuarios_rol` |
 | `fechaCreacion`      | `LocalDateTime` | `@CreationTimestamp`, inmutable (`updatable = false`)                                                                    |
 | `fechaActualizacion` | `LocalDateTime` | `@UpdateTimestamp`                                                                                                       |
 
@@ -185,13 +197,15 @@ El handler extiende `ResponseEntityExceptionHandler` para respetar el código co
 
 * **Contraseñas con BCrypt:** se inyecta la interfaz `PasswordEncoder` (implementada con `BCryptPasswordEncoder`), así el algoritmo se decide en un solo lugar. La contraseña se valida en longitud (BCrypt solo admite hasta 72 bytes, por lo que el límite se controla en bytes y no en caracteres) y se hashea antes de persistir, después de comprobar que el email no esté duplicado.
 * **Email normalizado:** se aplica `trim` y minúsculas antes de consultar duplicados y guardar, para que `Juan@x.com` y `juan@x.com` no sean usuarios distintos.
-* **Unicidad bajo concurrencia: ahora el service comprueba el nombre del constraint (uk_usuarios_email) y las demás violaciones de integridad se propagan como error 500 en vez de disfrazarse de 409
+* **Unicidad bajo concurrencia:** si dos registros simultáneos con el mismo email superan la comprobación previa, la base los frena con el constraint `uk_usuarios_email`. El service identifica ese constraint por nombre y responde `409`; cualquier otra violación de integridad se propaga como error `500` en vez de disfrazarse de `409`.
+* **`equals`/`hashCode` seguros con proxies de Hibernate:** `equals` compara el email a través de los getters (los campos de un proxy valen `null`) y `hashCode` devuelve un valor fijo por clase, para respetar el contrato aunque se mezclen entidades y proxies, y aunque el email cambie mientras el objeto está en un `Set`.
 * **DTOs separados por operación** (`UsuarioRequestDTO`, `UsuarioResponseDTO`, `UsuarioUpdateDTO`, `UsuarioPatchDTO`): evita exponer campos sensibles y previene sobreescrituras accidentales de `email`, `password` o `rol`.
 * **PUT vs. PATCH:** `PUT` exige todos los campos editables; `PATCH` permite actualización parcial ignorando nulos en el mapeo (`@BeanMapping(nullValuePropertyMappingStrategy = IGNORE)` en MapStruct) y rechaza valores vacíos o en blanco en los campos informados.
 * **Orden restringido por lista blanca:** el parámetro `sort` solo acepta los campos de `CAMPOS_ORDENABLES`. Evita un `500` ante campos inexistentes y que se pueda ordenar por campos sensibles como `password`, cuyo orden filtraría información sobre el hash.
 * **Excepciones de dominio + `@RestControllerAdvice`:** la capa de servicio expresa errores de negocio y el handler global los traduce a HTTP, sin `try/catch` en los controllers.
 * **Documentación sin acoplamiento:** Springdoc OpenAPI con `@ParameterObject`, para que Swagger UI exponga `page`, `size` y `sort` como parámetros independientes.
 * **Rol como enum persistido como `STRING`:** evita la corrupción de datos si se reordena el enum.
+* **Cobertura como red de seguridad, no como meta:** el mínimo de JaCoCo está por debajo del valor actual para detectar retrocesos, y se prioriza la cobertura de ramas de la lógica de negocio. El reporte permitió detectar que `equals`/`hashCode` no tenía tests y contenía un bug con proxies.
 
 ## Próximos pasos para este servicio
 
@@ -202,5 +216,6 @@ El handler extiende `ResponseEntityExceptionHandler` para respetar el código co
 - [x] Documentación interactiva con `springdoc-openapi` (Swagger UI)
 - [x] Tests de casos borde de `PUT` y `PATCH` (celular inválido y usuario inexistente)
 - [x] Migraciones de base de datos con Flyway (y constraint único con nombre explícito)
-- [ ] Reporte de cobertura con JaCoCo
+- [x] Reporte de cobertura con JaCoCo y mínimo exigido en el build
+- [x] Corrección de `equals`/`hashCode` para proxies de Hibernate, con tests
 - [ ] Autenticación y emisión de JWT (junto con el API Gateway)

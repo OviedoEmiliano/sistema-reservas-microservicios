@@ -52,11 +52,11 @@ public class Usuario {
     public boolean equals(Object o) {
         if (this == o) return true;
         if (!(o instanceof Usuario usuario)) return false;
-        return email != null && email.equals(usuario.email);
+        return getEmail() != null && getEmail().equals(usuario.getEmail());
     }
 
     @Override
     public int hashCode() {
-        return getClass().hashCode();
+        return Usuario.class.hashCode();
     }
 }

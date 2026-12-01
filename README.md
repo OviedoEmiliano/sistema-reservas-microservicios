@@ -10,7 +10,7 @@ Proyecto backend de práctica orientado a portfolio, construido con Spring Boot 
 
 | Servicio | Estado | Descripción |
 |---|---|---|
-| [`usuario-service`](backend/usuario-service/README.md) | ✅ Completo | CRUD de usuarios con contraseñas hasheadas (BCrypt), documentación Swagger, tests unitarios, de capa web y de integración, y CI |
+| [`usuario-service`](backend/usuario-service/README.md) | ✅ Completo | CRUD de usuarios con contraseñas hasheadas (BCrypt), documentación Swagger, migraciones con Flyway, tests unitarios, de capa web y de integración, cobertura con JaCoCo y CI |
 | `turno-service` | 🚧 Scaffolding inicial | Lógica core de turnos/reservas — próximo paso |
 | `api-gateway` | 🚧 Scaffolding inicial | Punto de entrada único, ruteo hacia los microservicios |
 | `frontend` (React) | ⏳ Pendiente | Se desarrollará una vez completo el backend |
@@ -28,6 +28,7 @@ Cada microservicio tiene su propia base de datos PostgreSQL, siguiendo el patró
 
 - **Java 25** / **Spring Boot 4.1.1**
 - **Spring Data JPA** + **PostgreSQL**
+- **Flyway** — migraciones versionadas de base de datos (por ahora en usuario-service)
 - **MapStruct** — mapeo entre entidades y DTOs
 - **Lombok** — reducción de boilerplate
 - **Bean Validation** (`spring-boot-starter-validation`)
@@ -35,9 +36,9 @@ Cada microservicio tiene su propia base de datos PostgreSQL, siguiendo el patró
 - **Springdoc OpenAPI** — documentación interactiva con Swagger UI
 - Manejo global de excepciones con `@RestControllerAdvice` y respuestas `ProblemDetail` (RFC 9457)
 - **Testing:** JUnit 5, Mockito, AssertJ, MockMvc (`@WebMvcTest`) y Testcontainers
+- **Cobertura:** JaCoCo, con mínimo exigido en el build
 - **CI:** GitHub Actions
 - **Maven** como gestor de dependencias y build
-- **Flyway** — migraciones versionadas de base de datos (por ahora en usuario-service)
 
 ## Estructura del repositorio
 
@@ -60,7 +61,7 @@ Reservas/
 - Maven (o usar el wrapper `mvnw` incluido en cada servicio)
 - PostgreSQL corriendo localmente
 - Variable de entorno `DB_PASSWORD` configurada con la contraseña de tu usuario de PostgreSQL
-- Docker (opcional): solo para correr localmente los tests de integración con Testcontainers
+- Docker: necesario para los tests de integración con Testcontainers y para alcanzar el mínimo de cobertura en `./mvnw verify`
 
 ### Bases de datos necesarias
 
@@ -71,7 +72,7 @@ Cada servicio espera su propia base ya creada en PostgreSQL:
 | `usuario-service` | `reservas_usuarios_db` |
 | `turno-service` | `reservas_turnos_db` |
 
-En `usuario-service` el esquema lo crea Flyway al arrancar (migraciones en `src/main/resources/db/migration`) y Hibernate solo lo valida (`ddl-auto=validate`). 
+En `usuario-service` el esquema lo crea Flyway al arrancar (migraciones en `src/main/resources/db/migration`) y Hibernate solo lo valida (`ddl-auto=validate`).
 `turno-service` sigue usando `ddl-auto=update` hasta incorporar Flyway.
 
 ### Levantar un servicio
@@ -87,10 +88,15 @@ cd backend/usuario-service
 
 ```bash
 cd backend/usuario-service
-./mvnw test
+./mvnw test     # corre todos los tests
+./mvnw verify   # además genera el reporte de cobertura y exige el mínimo
 ```
 
 Los tests unitarios y de capa web no requieren base de datos. Los de integración usan Testcontainers y necesitan Docker: si no está disponible, se omiten localmente y se ejecutan en CI (GitHub Actions).
+
+### Cobertura de código
+
+`./mvnw verify` genera el reporte de JaCoCo en `target/site/jacoco/index.html` y falla si la cobertura baja de los mínimos definidos. En CI el reporte se publica como artefacto de cada ejecución. Sin Docker, la cobertura local es menor que la real porque se omiten los tests de integración.
 
 ## Documentación de la API
 
@@ -112,6 +118,11 @@ Con `usuario-service` levantado, Swagger UI está disponible en:
 
 Detalle completo (DTOs, validaciones, errores y decisiones de diseño) en el [README de `usuario-service`](backend/usuario-service/README.md).
 
+## Flujo de trabajo
+
+- `main` está protegida: los cambios entran por Pull Request y requieren el check de CI en verde.
+- Una rama por tema (`feat/`, `fix/`, `test/`, `chore/`, `ci/`, `docs/`) y commits con formato `tipo(alcance): descripción`.
+
 ## Próximos pasos
 
 - [x] Tests unitarios de `usuario-service` (JUnit + Mockito)
@@ -121,11 +132,11 @@ Detalle completo (DTOs, validaciones, errores y decisiones de diseño) en el [RE
 - [x] Encriptación de contraseñas con BCrypt
 - [x] Documentación interactiva con Swagger UI
 - [x] Migraciones de base de datos con Flyway en usuario-service
+- [x] Reporte de cobertura con JaCoCo y mínimo exigido en CI
 - [ ] Desarrollo completo de `turno-service`
 - [ ] Flyway en turno-service, desde su primera tabla
 - [ ] Configuración del `api-gateway` con ruteo hacia ambos servicios
 - [ ] Autenticación y autorización con JWT, validado en el Gateway y en cada servicio
-- [ ] Reporte de cobertura con JaCoCo
 - [ ] Frontend en React consumiendo la API
 
 ## Autor

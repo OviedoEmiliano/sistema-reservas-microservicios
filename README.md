@@ -1,6 +1,7 @@
 # Sistema de Reservas — Arquitectura de Microservicios
 
 ![usuario-service CI](https://github.com/OviedoEmiliano/sistema-reservas-microservicios/actions/workflows/usuario-service-ci.yml/badge.svg)
+![turno-service CI](https://github.com/OviedoEmiliano/sistema-reservas-microservicios/actions/workflows/turno-service-ci.yml/badge.svg)
 
 Proyecto backend de práctica orientado a portfolio, construido con Spring Boot y arquitectura de microservicios. El objetivo es implementar un sistema de gestión de usuarios y turnos/reservas, con un API Gateway como punto de entrada único.
 
@@ -11,7 +12,7 @@ Proyecto backend de práctica orientado a portfolio, construido con Spring Boot 
 | Servicio | Estado | Descripción |
 |---|---|---|
 | [`usuario-service`](backend/usuario-service/README.md) | ✅ Completo | CRUD de usuarios con contraseñas hasheadas (BCrypt), documentación Swagger, migraciones con Flyway, tests unitarios, de capa web y de integración, cobertura con JaCoCo y CI |
-| `turno-service` | 🚧 Scaffolding inicial | Lógica core de turnos/reservas — próximo paso |
+| [`turno-service`](backend/turno-service/README.md) | 🚧 En desarrollo | Lógica core de turnos/reservas. Hecho: esquema con Flyway (con constraint contra doble reserva), entidades JPA, tests de integración y CI. Próximo: CRUD de rubros, locales y recursos |
 | `api-gateway` | 🚧 Scaffolding inicial | Punto de entrada único, ruteo hacia los microservicios |
 | `frontend` (React) | ⏳ Pendiente | Se desarrollará una vez completo el backend |
 
@@ -28,7 +29,7 @@ Cada microservicio tiene su propia base de datos PostgreSQL, siguiendo el patró
 
 - **Java 25** / **Spring Boot 4.1.1**
 - **Spring Data JPA** + **PostgreSQL**
-- **Flyway** — migraciones versionadas de base de datos (por ahora en usuario-service)
+- **Flyway** — migraciones versionadas de base de datos (en usuario-service y turno-service)
 - **MapStruct** — mapeo entre entidades y DTOs
 - **Lombok** — reducción de boilerplate
 - **Bean Validation** (`spring-boot-starter-validation`)
@@ -72,22 +73,21 @@ Cada servicio espera su propia base ya creada en PostgreSQL:
 | `usuario-service` | `reservas_usuarios_db` |
 | `turno-service` | `reservas_turnos_db` |
 
-En `usuario-service` el esquema lo crea Flyway al arrancar (migraciones en `src/main/resources/db/migration`) y Hibernate solo lo valida (`ddl-auto=validate`).
-`turno-service` sigue usando `ddl-auto=update` hasta incorporar Flyway.
+En ambos servicios el esquema lo crea Flyway al arrancar (migraciones en `src/main/resources/db/migration`) y Hibernate solo lo valida (`ddl-auto=validate`). Las bases tienen que existir y estar vacías.
 
 ### Levantar un servicio
 
 ```bash
-cd backend/usuario-service
+cd backend/usuario-service   # o backend/turno-service
 ./mvnw spring-boot:run
 ```
 
-`usuario-service` corre en el puerto `8081`.
+`usuario-service` corre en el puerto `8081` y `turno-service` en el `8082`.
 
 ### Correr los tests
 
 ```bash
-cd backend/usuario-service
+cd backend/usuario-service   # o backend/turno-service
 ./mvnw test     # corre todos los tests
 ./mvnw verify   # además genera el reporte de cobertura y exige el mínimo
 ```
@@ -96,7 +96,7 @@ Los tests unitarios y de capa web no requieren base de datos. Los de integració
 
 ### Cobertura de código
 
-`./mvnw verify` genera el reporte de JaCoCo en `target/site/jacoco/index.html` y falla si la cobertura baja de los mínimos definidos. En CI el reporte se publica como artefacto de cada ejecución. Sin Docker, la cobertura local es menor que la real porque se omiten los tests de integración.
+`./mvnw verify` genera el reporte de JaCoCo en `target/site/jacoco/index.html`. En `usuario-service` además falla si la cobertura baja de los mínimos definidos; en `turno-service` el mínimo se agrega cuando haya código de negocio que medir. En CI el reporte se publica como artefacto de cada ejecución. Sin Docker, la cobertura local es menor que la real porque se omiten los tests de integración.
 
 ## Documentación de la API
 
@@ -121,6 +121,7 @@ Detalle completo (DTOs, validaciones, errores y decisiones de diseño) en el [RE
 ## Flujo de trabajo
 
 - `main` está protegida: los cambios entran por Pull Request y requieren el check de CI en verde.
+- Cada servicio tiene su propio workflow de CI, con la caché de Maven separada por servicio.
 - Una rama por tema (`feat/`, `fix/`, `test/`, `chore/`, `ci/`, `docs/`) y commits con formato `tipo(alcance): descripción`.
 
 ## Próximos pasos
@@ -133,8 +134,11 @@ Detalle completo (DTOs, validaciones, errores y decisiones de diseño) en el [RE
 - [x] Documentación interactiva con Swagger UI
 - [x] Migraciones de base de datos con Flyway en usuario-service
 - [x] Reporte de cobertura con JaCoCo y mínimo exigido en CI
-- [ ] Desarrollo completo de `turno-service`
-- [ ] Flyway en turno-service, desde su primera tabla
+- [x] Flyway en turno-service, desde su primera tabla
+- [x] CI propio de turno-service y caché de Maven por servicio
+- [x] Esquema y entidades de `turno-service`, con constraint contra doble reserva
+- [ ] Desarrollo completo de `turno-service` (rubros, locales, recursos, horarios, disponibilidad y reservas)
+- [ ] Baja lógica de usuarios y rol de dueño en `usuario-service`
 - [ ] Configuración del `api-gateway` con ruteo hacia ambos servicios
 - [ ] Autenticación y autorización con JWT, validado en el Gateway y en cada servicio
 - [ ] Frontend en React consumiendo la API

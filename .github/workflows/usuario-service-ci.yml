@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   test:
@@ -20,14 +21,15 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
+
+      - name: Cache de dependencias de Maven
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-usuario-service-${{ hashFiles('backend/usuario-service/pom.xml') }}
+          restore-keys: |
+            maven-${{ runner.os }}-usuario-service-
+            maven-${{ runner.os }}-
 
       - name: Compilar y correr tests
         run: mvn -B verify
-
-      - name: Publicar reporte de cobertura
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: jacoco-usuario-service
-          path: backend/usuario-service/target/site/jacoco/

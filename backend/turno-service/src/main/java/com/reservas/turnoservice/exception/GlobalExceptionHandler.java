@@ -75,4 +75,10 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         problema.setTitle("Error interno");
         return problema;
     }
+    @ExceptionHandler(CampoOrdenInvalidoException.class)
+    public ProblemDetail handleCampoOrdenInvalido(CampoOrdenInvalidoException ex) {
+        ProblemDetail problema = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
+        problema.setTitle("Parámetro de orden inválido");
+        return problema;
+    }
 }

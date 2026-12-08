@@ -4,6 +4,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 class GlobalExceptionHandlerTest {
@@ -34,5 +36,14 @@ class GlobalExceptionHandlerTest {
 
         assertThat(problema.getStatus()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR.value());
         assertThat(problema.getDetail()).doesNotContain("secreta").doesNotContain("usuarios");
+    }
+    @Test
+    void campoDeOrdenInvalido_respondeBadRequestConLosCamposPermitidos() {
+        ProblemDetail problema = handler.handleCampoOrdenInvalido(
+                new CampoOrdenInvalidoException("foo", List.of("id", "nombre")));
+
+        assertThat(problema.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST.value());
+        assertThat(problema.getTitle()).isEqualTo("Parámetro de orden inválido");
+        assertThat(problema.getDetail()).contains("foo").contains("id").contains("nombre");
     }
 }

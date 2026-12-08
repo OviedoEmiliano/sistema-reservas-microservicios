@@ -216,4 +216,33 @@ class LocalServiceTest {
         assertThatThrownBy(() -> localService.darDeBaja(99L))
                 .isInstanceOf(EntidadNoEncontradaException.class);
     }
+    // ---------- reactivar ----------
+
+    @Test
+    void reactivar_unLocalDadoDeBaja_loMarcaComoActivo() {
+        Local existente = local(rubro());
+        existente.setActivo(false);
+        when(localRepository.findById(1L)).thenReturn(Optional.of(existente));
+
+        Local reactivado = localService.reactivar(1L);
+
+        assertThat(reactivado.isActivo()).isTrue();
+    }
+
+    @Test
+    void reactivar_siYaEstabaActivo_noFalla() {
+        Local existente = local(rubro());
+        when(localRepository.findById(1L)).thenReturn(Optional.of(existente));
+
+        assertThatCode(() -> localService.reactivar(1L)).doesNotThrowAnyException();
+        assertThat(existente.isActivo()).isTrue();
+    }
+
+    @Test
+    void reactivar_siNoExiste_lanzaNoEncontrada() {
+        when(localRepository.findById(99L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> localService.reactivar(99L))
+                .isInstanceOf(EntidadNoEncontradaException.class);
+    }
 }

@@ -115,4 +115,16 @@ public class RecursoController {
     }
 
     @Operation(summary = "Reactivar un recurso",
-            description =
+            description = "Vuelve a activar un recurso dado de baja, siempre que su local esté activo. Si ya estaba activo, no hace nada.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Recurso reactivado"),
+            @ApiResponse(responseCode = "404", description = "Recurso no encontrado",
+                    content = @Content(schema = @Schema(implementation = ProblemDetail.class))),
+            @ApiResponse(responseCode = "409", description = "El local está dado de baja",
+                    content = @Content(schema = @Schema(implementation = ProblemDetail.class)))
+    })
+    @PostMapping("/recursos/{id}/reactivar")
+    public RecursoResponseDTO reactivar(@PathVariable Long id) {
+        return recursoMapper.toResponseDTO(recursoService.reactivar(id));
+    }
+}

@@ -6,7 +6,7 @@ Microservicio de turnos y reservas del sistema de Reservas. Es un sistema genér
 
 ## Estado
 
-🚧 **En desarrollo.** Ya están la base técnica, el esquema de base de datos con Flyway, las entidades JPA, los tests de integración del esquema y el CI. Todavía no hay endpoints: el CRUD de rubros, locales y recursos es lo próximo.
+🚧 **En desarrollo.** Ya están la base técnica, el esquema de base de datos con Flyway, las entidades JPA, los tests de integración del esquema, el CI y el CRUD de rubros, locales y recursos con manejo de errores `ProblemDetail` y documentación Swagger. Lo próximo son los horarios, la disponibilidad y las reservas.
 
 ---
 
@@ -103,29 +103,76 @@ cd backend/turno-service
 * **Unitarios (`EstadoTurnoTest`):** prueban qué estados ocupan el horario, sin Spring ni base de datos.
 * **Contexto (`TurnoServiceApplicationTests`):** levanta la aplicación contra un PostgreSQL de Testcontainers. Con `ddl-auto=validate`, comprueba que las entidades coinciden con el esquema que crea Flyway.
 * **Esquema (`EsquemaTurnosIntegrationTest`):** verifica contra un Postgres real que las tablas existen y que el constraint rechaza solapamientos, deja pasar un turno sobre otro cancelado y acepta turnos consecutivos.
+* **Servicios (`RubroServiceTest`, `LocalServiceTest`, `RecursoServiceTest`):** con Mockito, cubren las reglas de negocio y los errores 404 y 409 sin Spring ni base de datos.
+* **Capa web (`*ControllerWebTest`):** `@WebMvcTest` con el service simulado; verifican rutas, códigos de estado, validaciones y el header `Location`.
+* **Integración de controllers (`*ControllerIntegrationTest`):** flujo completo por HTTP contra PostgreSQL real, incluidos los ciclos de baja y reactivación y la carga de relaciones sin errores de lazy loading.
+* **Manejo de errores (`GlobalExceptionHandlerTest`):** formato de las respuestas `ProblemDetail`.
 * **CI:** pipeline en GitHub Actions (`.github/workflows/turno-service-ci.yml`) que compila, ejecuta toda la suite y publica el reporte de cobertura como artefacto (`jacoco-turno-service`).
 
 > **Nota:** los tests de integración usan `@Testcontainers(disabledWithoutDocker = true)`. Sin Docker se omiten localmente (figuran como *skipped*) y corren en CI.
 
+## Documentación de la API
+
+Con el servicio levantado, Swagger UI está disponible en:
+
+- Swagger UI: http://localhost:8082/swagger-ui/index.html
+- Especificación OpenAPI (JSON): http://localhost:8082/v3/api-docs
+
 ## Endpoints
 
-Todavía no hay endpoints implementados. El diseño prevé esta jerarquía:
+### Rubros
 
-| Recurso | Endpoints previstos |
+| Método | Endpoint | Descripción |
+|---|---|---|
+| `GET` | `/api/rubros` | Lista todos los rubros, ordenados por nombre |
+| `GET` | `/api/rubros/{id}` | Obtiene un rubro por id |
+| `POST` | `/api/rubros` | Crea un rubro (`201` con header `Location`); `409` si el nombre ya existe |
+| `PUT` | `/api/rubros/{id}` | Reemplaza el nombre y las políticas por defecto; `409` si el nombre pertenece a otro rubro |
+
+### Locales
+
+| Método | Endpoint | Descripción |
+|---|---|---|
+| `GET` | `/api/locales?rubroId=&page=&size=&sort=` | Lista paginada de locales activos, con filtro opcional por rubro. Orden permitido: `id`, `nombre`, `direccion` (otro campo devuelve `400`) |
+| `GET` | `/api/locales/{id}` | Obtiene un local (también si está dado de baja) |
+| `POST` | `/api/locales` | Crea un local en un rubro existente (`201` con `Location`; `404` si el rubro no existe) |
+| `PUT` | `/api/locales/{id}` | Reemplaza nombre, dirección y políticas; `409` si el local está dado de baja |
+| `DELETE` | `/api/locales/{id}` | Baja lógica (`204`) |
+| `POST` | `/api/locales/{id}/reactivar` | Reactiva un local dado de baja |
+
+### Recursos
+
+| Método | Endpoint | Descripción |
+|---|---|---|
+| `POST` | `/api/locales/{localId}/recursos` | Crea un recurso (`201` con `Location`); `404` si el local no existe, `409` si está dado de baja |
+| `GET` | `/api/locales/{localId}/recursos` | Lista los recursos activos del local, ordenados por nombre |
+| `GET` | `/api/recursos/{id}` | Obtiene un recurso (también si está dado de baja) |
+| `PUT` | `/api/recursos/{id}` | Cambia el nombre; `409` si el recurso o su local están dados de baja |
+| `DELETE` | `/api/recursos/{id}` | Baja lógica (`204`, idempotente) |
+| `POST` | `/api/recursos/{id}/reactivar` | Reactiva un recurso; `409` si su local está dado de baja |
+
+### Previstos
+
+| Recurso | Endpoints |
 |---|---|
-| Rubros | `GET`, `POST` y `PUT` en `/api/rubros` |
-| Locales | `GET`, `POST`, `PUT`/`PATCH` y `DELETE` (baja lógica) en `/api/locales` |
-| Recursos | `POST /api/locales/{id}/recursos`, `PATCH` y `DELETE` en `/api/recursos/{id}` |
 | Horarios | alta y cierre de reglas con vigencia, bajo `/api/recursos/{id}/horarios` |
 | Disponibilidad | `GET /api/recursos/{id}/disponibilidad?fecha=` |
 | Turnos | reservar, confirmar, cancelar y marcar ausente, como acciones (`POST /api/turnos/{id}/confirmar`, etc.) |
+
+### Reglas de negocio
+
+* **Política efectiva:** cada local puede definir sus propios `minutosLimiteConfirmacion` y `minutosAnticipacionCancelacion`; si no los define (o los envía vacíos en un `PUT`), vale la del rubro. La respuesta expone el valor ya resuelto (`...Efectivo`).
+* **Baja lógica:** locales y recursos no se borran, quedan con `activo = false`, desaparecen de los listados y conservan su historial. Un local o recurso dado de baja no se puede modificar, y se reactiva con una acción explícita.
+* **Coherencia entre local y recursos:** no se pueden crear recursos en un local dado de baja, ni reactivar un recurso mientras su local siga dado de baja.
+* **Errores:** respuestas `ProblemDetail` (RFC 9457). Las validaciones devuelven `400` con el detalle por campo en `errores`.
+* **Pendiente:** `duenoId` se recibe en el cuerpo del alta de locales solo de forma temporal; saldrá del token cuando exista autenticación con JWT.
 
 ## Próximos pasos
 
 - [x] Base técnica: dependencias, Lombok y MapStruct, JaCoCo y CI propio
 - [x] Esquema con Flyway y constraint contra doble reserva
 - [x] Entidades JPA, enum de estados y repositories
-- [ ] CRUD de rubros, locales y recursos, con manejo de errores `ProblemDetail`
+- [x] CRUD de rubros, locales y recursos, con manejo de errores `ProblemDetail` y Swagger
 - [ ] Horarios con vigencia
 - [ ] Cálculo de disponibilidad
 - [ ] Reservas: reservar, confirmar, cancelar y marcar ausente (409 ante doble reserva)

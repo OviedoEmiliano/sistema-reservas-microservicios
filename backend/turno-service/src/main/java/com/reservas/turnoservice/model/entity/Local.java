@@ -51,6 +51,18 @@ public class Local {
     @Column(nullable = false)
     private LocalDateTime fechaActualizacion;
 
+    // Si el local define su propia política se usa esa; si no, la del rubro
+    public Integer getMinutosLimiteConfirmacionEfectivo() {
+        return minutosLimiteConfirmacion != null
+                ? minutosLimiteConfirmacion
+                : rubro.getMinutosLimiteConfirmacion();
+    }
+
+    public Integer getMinutosAnticipacionCancelacionEfectivo() {
+        return minutosAnticipacionCancelacion != null
+                ? minutosAnticipacionCancelacion
+                : rubro.getMinutosAnticipacionCancelacion();
+    }
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;

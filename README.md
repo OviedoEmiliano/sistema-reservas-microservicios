@@ -12,7 +12,7 @@ Proyecto backend de práctica orientado a portfolio, construido con Spring Boot 
 | Servicio | Estado | Descripción |
 |---|---|---|
 | [`usuario-service`](backend/usuario-service/README.md) | ✅ Completo | CRUD de usuarios con contraseñas hasheadas (BCrypt), documentación Swagger, migraciones con Flyway, tests unitarios, de capa web y de integración, cobertura con JaCoCo y CI |
-| [`turno-service`](backend/turno-service/README.md) | 🚧 En desarrollo | Lógica core de turnos/reservas. Hecho: esquema con Flyway (con constraint contra doble reserva), entidades JPA, CRUD de rubros, locales y recursos con baja lógica, Swagger, tests y CI. Próximo: horarios, disponibilidad y reservas |
+| [`turno-service`](backend/turno-service/README.md) | 🚧 En desarrollo | Lógica core de turnos/reservas. Hecho: esquema con Flyway (con constraint contra doble reserva), entidades JPA, CRUD de rubros, locales y recursos con baja lógica, horarios con vigencia y precio, Swagger, tests y CI. Próximo: disponibilidad y reservas |
 | `api-gateway` | 🚧 Scaffolding inicial | Punto de entrada único, ruteo hacia los microservicios |
 | `frontend` (React) | ⏳ Pendiente | Se desarrollará una vez completo el backend |
 
@@ -127,6 +127,7 @@ Detalle completo (DTOs, validaciones, errores y decisiones de diseño) en el [RE
 | Rubros | `GET /api/rubros`, `GET /api/rubros/{id}`, `POST /api/rubros`, `PUT /api/rubros/{id}` |
 | Locales | `GET /api/locales` (paginado, filtro por rubro), `GET`, `POST`, `PUT` y `DELETE` (baja lógica) en `/api/locales/{id}`, `POST /api/locales/{id}/reactivar` |
 | Recursos | `POST` y `GET /api/locales/{localId}/recursos`, `GET`, `PUT` y `DELETE` (baja lógica) en `/api/recursos/{id}`, `POST /api/recursos/{id}/reactivar` |
+| Horarios | `POST` y `GET /api/recursos/{recursoId}/horarios` (alta por varios días y listado), `POST /api/horarios/{id}/cerrar` |
 
 Detalle de cada endpoint y de las reglas de negocio en el [README de `turno-service`](backend/turno-service/README.md).
 
@@ -150,7 +151,8 @@ Detalle de cada endpoint y de las reglas de negocio en el [README de `turno-serv
 - [x] CI propio de turno-service y caché de Maven por servicio
 - [x] Esquema y entidades de `turno-service`, con constraint contra doble reserva
 - [x] CRUD de rubros, locales y recursos en `turno-service`, con baja lógica
-- [ ] Resto de `turno-service` (horarios, disponibilidad y reservas)
+- [x] Horarios con vigencia y precio en `turno-service`
+- [ ] Resto de `turno-service` (disponibilidad y reservas)
 - [ ] Baja lógica de usuarios y rol de dueño en `usuario-service`
 - [ ] Configuración del `api-gateway` con ruteo hacia ambos servicios
 - [ ] Autenticación y autorización con JWT, validado en el Gateway y en cada servicio

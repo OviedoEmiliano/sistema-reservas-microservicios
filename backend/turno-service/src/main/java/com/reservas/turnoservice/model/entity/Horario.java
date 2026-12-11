@@ -6,6 +6,8 @@ import lombok.*;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.math.BigDecimal;
+
 
 @Getter
 @Setter
@@ -44,6 +46,9 @@ public class Horario {
 
     // null = sigue vigente
     private LocalDate vigenteHasta;
+
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal precio;
 
     @Override
     public boolean equals(Object o) {

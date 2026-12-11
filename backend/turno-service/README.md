@@ -6,7 +6,7 @@ Microservicio de turnos y reservas del sistema de Reservas. Es un sistema genér
 
 ## Estado
 
-🚧 **En desarrollo.** Ya están la base técnica, el esquema de base de datos con Flyway, las entidades JPA, los tests de integración del esquema, el CI y el CRUD de rubros, locales y recursos con manejo de errores `ProblemDetail` y documentación Swagger. Lo próximo son los horarios, la disponibilidad y las reservas.
+🚧 **En desarrollo.** Ya están la base técnica, el esquema de base de datos con Flyway, las entidades JPA, los tests de integración del esquema, el CI y el CRUD de rubros, locales y recursos y los horarios, con manejo de errores `ProblemDetail` y documentación Swagger. También están los horarios con vigencia y precio. Lo próximo son la disponibilidad y las reservas.
 
 ---
 
@@ -51,19 +51,76 @@ Los scripts están en `src/main/resources/db/migration`, con el formato `V<versi
 
 `V1__crear_esquema_turnos.sql` crea todo el esquema inicial, con sus claves foráneas, checks, índices y constraints con nombre (`fk_`, `ck_`, `uk_`, `ex_`).
 
+`V2__agregar_precio_a_horarios.sql` agrega la columna `precio NUMERIC(12,2)` a `horarios`, con `CHECK (precio >= 0)`.
+
 ## Modelo de datos
 
+Cada rubro agrupa locales, cada local ofrece recursos, y cada recurso tiene sus reglas de disponibilidad (horarios) y recibe las reservas (turnos). Por ejemplo: el rubro "Canchas" → el local "Club Norte" → el recurso "Cancha 1" → el horario "lunes a viernes de 18 a 23" y el turno "Juan, lunes 19:00".
+
+```mermaid
+erDiagram
+    RUBRO ||--o{ LOCAL : "clasifica"
+    LOCAL ||--o{ RECURSO : "ofrece"
+    RECURSO ||--o{ HORARIO : "define su agenda"
+    RECURSO ||--o{ TURNO : "recibe"
+    USUARIO ||..o{ LOCAL : "dueno_id (sin FK)"
+    USUARIO ||..o{ TURNO : "usuario_id (sin FK)"
+
+    RUBRO {
+        bigint id PK
+        varchar nombre UK
+        int minutos_limite_confirmacion
+        int minutos_anticipacion_cancelacion
+    }
+    LOCAL {
+        bigint id PK
+        bigint rubro_id FK
+        bigint dueno_id
+        varchar nombre
+        varchar direccion
+        boolean activo
+        int minutos_limite_confirmacion "opcional: pisa al rubro"
+        int minutos_anticipacion_cancelacion "opcional: pisa al rubro"
+    }
+    RECURSO {
+        bigint id PK
+        bigint local_id FK
+        varchar nombre
+        boolean activo
+    }
+    HORARIO {
+        bigint id PK
+        bigint recurso_id FK
+        varchar dia_semana
+        time hora_inicio
+        time hora_fin
+        int duracion_minutos
+        numeric precio
+        date vigente_desde
+        date vigente_hasta "nulo: sin fecha de cierre"
+    }
+    TURNO {
+        bigint id PK
+        bigint recurso_id FK
+        bigint usuario_id
+        date fecha_jornada
+        timestamp fecha_hora_inicio
+        timestamp fecha_hora_fin
+        varchar estado
+    }
+    USUARIO {
+        bigint id PK "vive en usuario-service"
+    }
 ```
-Rubro → Local → Recurso → Horario
-                       → Turno
-```
+
+Las líneas punteadas son las referencias a `usuario-service`: `dueno_id` y `usuario_id` son números sin clave foránea, porque cada servicio tiene su propia base. `USUARIO` se dibuja solo para mostrar de dónde vienen esos ids. El diagrama resume las columnas principales y omite las de auditoría.
 
 | Entidad | Qué representa | Detalles |
 |---|---|---|
 | `Rubro` | Categoría de negocio (canchas, peluquerías) | Define las políticas por defecto: `minutosLimiteConfirmacion` y `minutosAnticipacionCancelacion` |
 | `Local` | Un negocio, con su dueño | `duenoId` apunta a `usuario-service`; puede pisar las políticas del rubro; baja lógica con `activo` |
 | `Recurso` | Lo que se reserva (Cancha 1, Peluquero Juan) | Un local atiende varios turnos en paralelo, uno por recurso |
-| `Horario` | Regla semanal de disponibilidad | Día, franja, duración del turno y vigencia (`vigenteDesde`, `vigenteHasta`); si `horaFin` es menor que `horaInicio`, la franja cruza la medianoche |
+| `Horario` | Regla semanal de disponibilidad | Día, franja, duración del turno, precio por turno y vigencia (`vigenteDesde`, `vigenteHasta`); si `horaFin` es menor que `horaInicio`, la franja cruza la medianoche |
 | `Turno` | Una reserva | `usuarioId` apunta a `usuario-service`; inicio y fin como `TIMESTAMP`, más `fechaJornada`; estado |
 
 ### Estados del turno
@@ -75,6 +132,8 @@ Rubro → Local → Recurso → Horario
 * **Sin claves foráneas hacia usuarios:** `duenoId` y `usuarioId` son `Long` simples. Cada servicio tiene su propia base (*database per service*), y la integridad entre servicios la maneja la aplicación.
 * **Hora de pared:** los turnos usan `TIMESTAMP` sin zona y `LocalDateTime`, porque un turno es una hora del local (por ejemplo, "sábado 18:00") y no un instante global. Esto permite turnos pasada la medianoche.
 * **Un horario no se edita:** se cierra con `vigenteHasta` y se crea uno nuevo, para que los reportes de meses anteriores queden exactos.
+* **El precio vive en el horario:** cada franja tiene su precio por turno (permite precios distintos según el horario). Se guarda como `NUMERIC(12,2)` y se maneja como `BigDecimal`. Cuando existan las reservas, cada turno guardará una copia del precio al reservar, para que un cambio posterior no altere el historial ni los informes.
+* **Sin registro de cobros:** los pagos se hacen en el local y el sistema no los registra; el estado `COMPLETADO` indica que el servicio se prestó y se cobró.
 * **`equals` y `hashCode` con proxies de Hibernate:** se usan getters y un `hashCode` fijo, igual que en `usuario-service`.
 
 ### Doble reserva: exclusion constraint
@@ -151,15 +210,45 @@ Con el servicio levantado, Swagger UI está disponible en:
 | `DELETE` | `/api/recursos/{id}` | Baja lógica (`204`, idempotente) |
 | `POST` | `/api/recursos/{id}/reactivar` | Reactiva un recurso; `409` si su local está dado de baja |
 
+### Horarios
+
+| Método | Endpoint | Descripción |
+|---|---|---|
+| `POST` | `/api/recursos/{recursoId}/horarios` | Crea una regla por cada día indicado, con la misma franja, duración, precio y vigencia (`201` con la lista creada); `404` si el recurso no existe, `409` si está dado de baja o la franja se superpone |
+| `GET` | `/api/recursos/{recursoId}/horarios?incluirCerrados=` | Lista ordenada por día de la semana y hora; por defecto no incluye las reglas ya cerradas |
+| `POST` | `/api/horarios/{id}/cerrar?fecha=` | Fija el fin de vigencia (por defecto hoy, formato `AAAA-MM-DD`); `409` si la fecha es anterior al inicio o posterior a un cierre ya establecido |
+
+Ejemplo de alta (lunes a viernes, turnos de una hora de $40.000):
+
+```json
+{
+  "dias": ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY"],
+  "horaInicio": "18:00",
+  "horaFin": "23:00",
+  "duracionMinutos": 60,
+  "precio": 40000,
+  "vigenteDesde": "2027-01-01"
+}
+```
+
 ### Previstos
 
 | Recurso | Endpoints |
 |---|---|
-| Horarios | alta y cierre de reglas con vigencia, bajo `/api/recursos/{id}/horarios` |
 | Disponibilidad | `GET /api/recursos/{id}/disponibilidad?fecha=` |
 | Turnos | reservar, confirmar, cancelar y marcar ausente, como acciones (`POST /api/turnos/{id}/confirmar`, etc.) |
 
 ### Reglas de negocio
+
+**Horarios**
+
+* **Se cierran, no se editan:** para cambiar un horario se lo cierra con `vigenteHasta` y se crea otro desde el día siguiente, así el historial queda exacto. Un horario ya cerrado solo puede acortarse, no extenderse.
+* **Franja y duración:** si la hora de fin es menor que la de inicio, la franja cruza la medianoche; si son iguales, se rechaza (un local de 24 horas se carga con dos franjas). La duración es múltiplo de 15 minutos y divide exactamente la franja. Estas validaciones devuelven `400` con el detalle por campo.
+* **Sin solapamientos:** dos reglas del mismo recurso no pueden pisarse dentro de la semana (incluidas las franjas que cruzan la medianoche y la vuelta del domingo al lunes) si sus vigencias coinciden: `409`. Terminar y empezar a la misma hora no se considera solapamiento, y el último día de vigencia cuenta como vigente.
+* **Varios horarios por día:** un recurso puede tener más de una franja el mismo día (por ejemplo, mañana y tarde) mientras no se superpongan.
+* **Recurso y local activos:** no se crean horarios en un recurso o local dado de baja (`409`).
+
+**Rubros, locales y recursos**
 
 * **Política efectiva:** cada local puede definir sus propios `minutosLimiteConfirmacion` y `minutosAnticipacionCancelacion`; si no los define (o los envía vacíos en un `PUT`), vale la del rubro. La respuesta expone el valor ya resuelto (`...Efectivo`).
 * **Baja lógica:** locales y recursos no se borran, quedan con `activo = false`, desaparecen de los listados y conservan su historial. Un local o recurso dado de baja no se puede modificar, y se reactiva con una acción explícita.
@@ -173,7 +262,7 @@ Con el servicio levantado, Swagger UI está disponible en:
 - [x] Esquema con Flyway y constraint contra doble reserva
 - [x] Entidades JPA, enum de estados y repositories
 - [x] CRUD de rubros, locales y recursos, con manejo de errores `ProblemDetail` y Swagger
-- [ ] Horarios con vigencia
+- [x] Horarios con vigencia y precio, con control de solapamientos
 - [ ] Cálculo de disponibilidad
 - [ ] Reservas: reservar, confirmar, cancelar y marcar ausente (409 ante doble reserva)
 - [ ] Integración con `usuario-service` (validar usuarios) y baja lógica

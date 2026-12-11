@@ -27,7 +27,6 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
-// IMPORTANTE: copiá estos dos imports de LocalControllerWebTest (en Spring Boot 4 cambiaron de paquete)
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 
 @WebMvcTest(RecursoController.class)

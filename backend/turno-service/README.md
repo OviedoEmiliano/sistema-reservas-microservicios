@@ -6,7 +6,7 @@ Microservicio de turnos y reservas del sistema de Reservas. Es un sistema genér
 
 ## Estado
 
-🚧 **En desarrollo.** Ya están la base técnica, el esquema de base de datos con Flyway, las entidades JPA, los tests de integración del esquema, el CI y el CRUD de rubros, locales y recursos y los horarios, con manejo de errores `ProblemDetail` y documentación Swagger. También están los horarios con vigencia y precio. Lo próximo son la disponibilidad y las reservas.
+🚧 **En desarrollo.** Ya están la base técnica, el esquema de base de datos con Flyway, las entidades JPA, los tests de integración del esquema, el CI y el CRUD de rubros, locales y recursos y los horarios, con manejo de errores `ProblemDetail` y documentación Swagger. También están los horarios con vigencia y precio y el cálculo de turnos libres. Lo próximo son las reservas.
 
 ---
 
@@ -162,7 +162,7 @@ cd backend/turno-service
 * **Unitarios (`EstadoTurnoTest`):** prueban qué estados ocupan el horario, sin Spring ni base de datos.
 * **Contexto (`TurnoServiceApplicationTests`):** levanta la aplicación contra un PostgreSQL de Testcontainers. Con `ddl-auto=validate`, comprueba que las entidades coinciden con el esquema que crea Flyway.
 * **Esquema (`EsquemaTurnosIntegrationTest`):** verifica contra un Postgres real que las tablas existen y que el constraint rechaza solapamientos, deja pasar un turno sobre otro cancelado y acepta turnos consecutivos.
-* **Servicios (`RubroServiceTest`, `LocalServiceTest`, `RecursoServiceTest`):** con Mockito, cubren las reglas de negocio y los errores 404 y 409 sin Spring ni base de datos.
+* **Servicios (`RubroServiceTest`, `LocalServiceTest`, `RecursoServiceTest`, `HorarioServiceTest`, `DisponibilidadServiceTest`):** con Mockito, cubren las reglas de negocio y los errores 404 y 409 sin Spring ni base de datos.
 * **Capa web (`*ControllerWebTest`):** `@WebMvcTest` con el service simulado; verifican rutas, códigos de estado, validaciones y el header `Location`.
 * **Integración de controllers (`*ControllerIntegrationTest`):** flujo completo por HTTP contra PostgreSQL real, incluidos los ciclos de baja y reactivación y la carga de relaciones sin errores de lazy loading.
 * **Manejo de errores (`GlobalExceptionHandlerTest`):** formato de las respuestas `ProblemDetail`.
@@ -231,11 +231,25 @@ Ejemplo de alta (lunes a viernes, turnos de una hora de $40.000):
 }
 ```
 
+### Disponibilidad
+
+| Método | Endpoint | Descripción |
+|---|---|---|
+| `GET` | `/api/recursos/{recursoId}/disponibilidad?fecha=` | Turnos libres del recurso en esa fecha (formato `AAAA-MM-DD`), ordenados por inicio; `400` si la fecha falta o está mal formateada, `404` si el recurso no existe |
+
+Ejemplo de respuesta para `?fecha=2027-03-15`:
+
+```json
+[
+  { "inicio": "2027-03-15T18:00:00", "fin": "2027-03-15T19:00:00", "precio": 40000.00 },
+  { "inicio": "2027-03-15T20:00:00", "fin": "2027-03-15T21:00:00", "precio": 40000.00 }
+]
+```
+
 ### Previstos
 
 | Recurso | Endpoints |
 |---|---|
-| Disponibilidad | `GET /api/recursos/{id}/disponibilidad?fecha=` |
 | Turnos | reservar, confirmar, cancelar y marcar ausente, como acciones (`POST /api/turnos/{id}/confirmar`, etc.) |
 
 ### Reglas de negocio
@@ -247,6 +261,14 @@ Ejemplo de alta (lunes a viernes, turnos de una hora de $40.000):
 * **Sin solapamientos:** dos reglas del mismo recurso no pueden pisarse dentro de la semana (incluidas las franjas que cruzan la medianoche y la vuelta del domingo al lunes) si sus vigencias coinciden: `409`. Terminar y empezar a la misma hora no se considera solapamiento, y el último día de vigencia cuenta como vigente.
 * **Varios horarios por día:** un recurso puede tener más de una franja el mismo día (por ejemplo, mañana y tarde) mientras no se superpongan.
 * **Recurso y local activos:** no se crean horarios en un recurso o local dado de baja (`409`).
+
+**Disponibilidad**
+
+* **Se calcula, no se guarda:** los turnos libres salen de los horarios vigentes en la fecha consultada, menos los turnos ya reservados. Cada turno trae el precio de su franja.
+* **Qué ocupa el lugar:** los turnos `SOLICITADO`, `CONFIRMADO`, `COMPLETADO` y `AUSENTE`. Los `CANCELADO` y `VENCIDO` lo liberan, igual que en el constraint de la base. Una reserva más larga que un turno (por ejemplo, de tres horas) saca todos los turnos que cubre.
+* **Franjas que cruzan la medianoche:** pertenecen al día en que empiezan; sus turnos de madrugada llevan la fecha del día siguiente.
+* **Lista vacía, no error:** si la fecha ya pasó, si no hay horarios vigentes ese día o si el recurso o su local están dados de baja, responde `200` con `[]`. Solo un recurso inexistente devuelve `404`.
+* **Hoy:** no se ofrecen los turnos que ya empezaron.
 
 **Rubros, locales y recursos**
 
@@ -263,7 +285,7 @@ Ejemplo de alta (lunes a viernes, turnos de una hora de $40.000):
 - [x] Entidades JPA, enum de estados y repositories
 - [x] CRUD de rubros, locales y recursos, con manejo de errores `ProblemDetail` y Swagger
 - [x] Horarios con vigencia y precio, con control de solapamientos
-- [ ] Cálculo de disponibilidad
+- [x] Cálculo de disponibilidad de turnos libres
 - [ ] Reservas: reservar, confirmar, cancelar y marcar ausente (409 ante doble reserva)
 - [ ] Integración con `usuario-service` (validar usuarios) y baja lógica
 - [ ] Tareas programadas: vencimiento de turnos sin confirmar, recordatorios y cierre de jornada

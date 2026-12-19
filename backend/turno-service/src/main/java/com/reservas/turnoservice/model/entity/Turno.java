@@ -5,7 +5,7 @@ import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
-
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
@@ -52,6 +52,10 @@ public class Turno {
     @UpdateTimestamp
     @Column(nullable = false)
     private LocalDateTime fechaActualizacion;
+
+    // Copia del precio del turno libre al reservar (no se recalcula si el horario cambia después)
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal precio;
 
     @Override
     public boolean equals(Object o) {

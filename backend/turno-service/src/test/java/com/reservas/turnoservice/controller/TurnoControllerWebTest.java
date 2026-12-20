@@ -1,0 +1,235 @@
+package com.reservas.turnoservice.controller;
+
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.reservas.turnoservice.exception.ConflictoDeNegocioException;
+import com.reservas.turnoservice.exception.EntidadNoEncontradaException;
+import com.reservas.turnoservice.mapper.TurnoMapperImpl;
+import com.reservas.turnoservice.model.dto.TurnoRequestDTO;
+import com.reservas.turnoservice.model.entity.Recurso;
+import com.reservas.turnoservice.model.entity.Turno;
+import com.reservas.turnoservice.service.TurnoService;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.stream.Collectors;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.MockMvc;
+
+@WebMvcTest(TurnoController.class)
+@Import(TurnoMapperImpl.class)
+class TurnoControllerWebTest {
+
+    private static final LocalDate FECHA = LocalDate.of(2030, 3, 4);
+    private static final LocalDateTime INICIO = FECHA.atTime(19, 0);
+    private static final LocalDateTime FIN = FECHA.atTime(20, 0);
+    private static final String URL = "/api/recursos/1/turnos";
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockitoBean
+    private TurnoService turnoService;
+
+    // ---------- helpers ----------
+
+    private static final String CUERPO_VALIDO = """
+            {
+              "usuarioId": 5,
+              "fecha": "2030-03-04",
+              "inicio": "2030-03-04T19:00:00",
+              "fin": "2030-03-04T20:00:00"
+            }
+            """;
+
+    private Turno turnoReservado() {
+        Recurso recurso = new Recurso();
+        ReflectionTestUtils.setField(recurso, "id", 1L);
+        recurso.setNombre("Cancha 1");
+
+        Turno turno = new Turno();
+        ReflectionTestUtils.setField(turno, "id", 10L);
+        turno.setRecurso(recurso);
+        turno.setUsuarioId(5L);
+        turno.setFechaJornada(FECHA);
+        turno.setFechaHoraInicio(INICIO);
+        turno.setFechaHoraFin(FIN);
+        turno.setPrecio(new BigDecimal("40000.00"));
+        return turno;
+    }
+
+    /** Cuerpo válido al que se le saca un campo. */
+    private String cuerpoSin(String campoOmitido) {
+        Map<String, String> campos = new LinkedHashMap<>();
+        campos.put("usuarioId", "5");
+        campos.put("fecha", "\"2030-03-04\"");
+        campos.put("inicio", "\"2030-03-04T19:00:00\"");
+        campos.put("fin", "\"2030-03-04T20:00:00\"");
+        campos.remove(campoOmitido);
+        return campos.entrySet().stream()
+                .map(e -> "\"" + e.getKey() + "\": " + e.getValue())
+                .collect(Collectors.joining(",", "{", "}"));
+    }
+
+    private String cuerpoConFin(String fin) {
+        return """
+                { "usuarioId": 5, "fecha": "2030-03-04",
+                  "inicio": "2030-03-04T19:00:00", "fin": "%s" }
+                """.formatted(fin);
+    }
+
+    // ---------- reserva exitosa ----------
+
+    @Test
+    void reservar_conDatosValidos_devuelve201ConLocationYElTurno() throws Exception {
+        when(turnoService.reservar(eq(1L), eq(new TurnoRequestDTO(5L, FECHA, INICIO, FIN))))
+                .thenReturn(turnoReservado());
+
+        mockMvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(CUERPO_VALIDO))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", "http://localhost/api/turnos/10"))
+                .andExpect(jsonPath("$.id").value(10))
+                .andExpect(jsonPath("$.recursoId").value(1))
+                .andExpect(jsonPath("$.recursoNombre").value("Cancha 1"))
+                .andExpect(jsonPath("$.usuarioId").value(5))
+                .andExpect(jsonPath("$.fecha").value("2030-03-04"))
+                .andExpect(jsonPath("$.inicio").value("2030-03-04T19:00:00"))
+                .andExpect(jsonPath("$.fin").value("2030-03-04T20:00:00"))
+                .andExpect(jsonPath("$.estado").value("SOLICITADO"))
+                .andExpect(jsonPath("$.precio").value(40000.0));
+    }
+
+    @Test
+    void reservar_delegaEnElServiceConElRecursoDeLaUrlYLosDatosDelBody() throws Exception {
+        when(turnoService.reservar(eq(7L), eq(new TurnoRequestDTO(5L, FECHA, INICIO, FIN))))
+                .thenReturn(turnoReservado());
+
+        mockMvc.perform(post("/api/recursos/7/turnos").contentType(MediaType.APPLICATION_JSON).content(CUERPO_VALIDO))
+                .andExpect(status().isCreated());
+
+        verify(turnoService).reservar(7L, new TurnoRequestDTO(5L, FECHA, INICIO, FIN));
+    }
+
+    // ---------- validaciones del body ----------
+
+    @ParameterizedTest(name = "sin el campo {0} → 400")
+    @ValueSource(strings = {"usuarioId", "fecha", "inicio", "fin"})
+    void reservar_sinUnCampoObligatorio_devuelve400ConElDetalleDelCampo(String campo) throws Exception {
+        mockMvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(cuerpoSin(campo)))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.errores." + campo).isNotEmpty());
+
+        verifyNoInteractions(turnoService);
+    }
+
+    @ParameterizedTest(name = "usuarioId {0} → 400")
+    @ValueSource(strings = {"0", "-3"})
+    void reservar_conUsuarioIdNoPositivo_devuelve400(String usuarioId) throws Exception {
+        String cuerpo = CUERPO_VALIDO.replace("\"usuarioId\": 5", "\"usuarioId\": " + usuarioId);
+
+        mockMvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(cuerpo))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errores.usuarioId").isNotEmpty());
+
+        verifyNoInteractions(turnoService);
+    }
+
+    @ParameterizedTest(name = "fin {0} → 400")
+    @ValueSource(strings = {"2030-03-04T19:00:00", "2030-03-04T18:00:00"})
+    void reservar_conFinNoPosteriorAlInicio_devuelve400(String fin) throws Exception {
+        mockMvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(cuerpoConFin(fin)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errores.finPosteriorAlInicio").isNotEmpty());
+
+        verifyNoInteractions(turnoService);
+    }
+
+    // ---------- requests mal formados ----------
+
+    @Test
+    void reservar_conUnaFechaMalFormateada_devuelve400() throws Exception {
+        String cuerpo = CUERPO_VALIDO.replace("2030-03-04\"", "04/03/2030\"");
+
+        mockMvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(cuerpo))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+
+        verifyNoInteractions(turnoService);
+    }
+
+    @Test
+    void reservar_conUnJsonMalformado_devuelve400() throws Exception {
+        mockMvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content("{ \"usuarioId\": "))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(turnoService);
+    }
+
+    @Test
+    void reservar_sinBody_devuelve400() throws Exception {
+        mockMvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(turnoService);
+    }
+
+    @Test
+    void reservar_conRecursoIdNoNumerico_devuelve400() throws Exception {
+        mockMvc.perform(post("/api/recursos/abc/turnos").contentType(MediaType.APPLICATION_JSON).content(CUERPO_VALIDO))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(turnoService);
+    }
+
+    @Test
+    void reservar_conUnContentTypeQueNoEsJson_devuelve415() throws Exception {
+        mockMvc.perform(post(URL).contentType(MediaType.TEXT_PLAIN).content(CUERPO_VALIDO))
+                .andExpect(status().isUnsupportedMediaType());
+
+        verifyNoInteractions(turnoService);
+    }
+
+    // ---------- errores del service ----------
+
+    @Test
+    void reservar_conRecursoInexistente_devuelve404() throws Exception {
+        when(turnoService.reservar(eq(99L), eq(new TurnoRequestDTO(5L, FECHA, INICIO, FIN))))
+                .thenThrow(EntidadNoEncontradaException.class);
+
+        mockMvc.perform(post("/api/recursos/99/turnos").contentType(MediaType.APPLICATION_JSON).content(CUERPO_VALIDO))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(404));
+    }
+
+    @Test
+    void reservar_conUnTurnoNoDisponible_devuelve409ConElMensaje() throws Exception {
+        when(turnoService.reservar(eq(1L), eq(new TurnoRequestDTO(5L, FECHA, INICIO, FIN))))
+                .thenThrow(new ConflictoDeNegocioException("El turno no está disponible o ya fue ocupado"));
+
+        mockMvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(CUERPO_VALIDO))
+                .andExpect(status().isConflict())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.detail").value("El turno no está disponible o ya fue ocupado"));
+    }
+}

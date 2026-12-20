@@ -204,4 +204,38 @@ class TurnoServiceTest {
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .isNotInstanceOf(ConflictoDeNegocioException.class);
     }
+
+    // ---------- consultas ----------
+
+    @Test
+    void obtener_conUnIdExistente_devuelveElTurno() {
+        Turno turno = new Turno();
+        when(turnoRepository.findConRecursoById(10L)).thenReturn(Optional.of(turno));
+
+        assertThat(turnoService.obtener(10L)).isSameAs(turno);
+    }
+
+    @Test
+    void obtener_conUnIdInexistente_lanzaNoEncontrado() {
+        when(turnoRepository.findConRecursoById(99L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> turnoService.obtener(99L))
+                .isInstanceOf(EntidadNoEncontradaException.class);
+    }
+
+    @Test
+    void listarPorUsuario_devuelveLosTurnosQueDevuelveElRepositoryEnSuOrden() {
+        Turno reciente = new Turno();
+        Turno antiguo = new Turno();
+        when(turnoRepository.findByUsuarioIdOrderByFechaHoraInicioDesc(5L)).thenReturn(List.of(reciente, antiguo));
+
+        assertThat(turnoService.listarPorUsuario(5L)).containsExactly(reciente, antiguo);
+    }
+
+    @Test
+    void listarPorUsuario_sinTurnos_devuelveListaVacia() {
+        when(turnoRepository.findByUsuarioIdOrderByFechaHoraInicioDesc(5L)).thenReturn(List.of());
+
+        assertThat(turnoService.listarPorUsuario(5L)).isEmpty();
+    }
 }

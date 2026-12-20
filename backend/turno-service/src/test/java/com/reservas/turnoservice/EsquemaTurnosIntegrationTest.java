@@ -52,8 +52,8 @@ class EsquemaTurnosIntegrationTest {
     private void insertarTurno(String inicio, String fin, String estado) {
         jdbc.update("""
                 INSERT INTO turnos (recurso_id, usuario_id, fecha_jornada, fecha_hora_inicio,
-                                    fecha_hora_fin, estado, fecha_creacion, fecha_actualizacion)
-                VALUES (?, 1, CAST(? AS date), CAST(? AS timestamp), CAST(? AS timestamp), ?, now(), now())
+                                    fecha_hora_fin, estado, precio, fecha_creacion, fecha_actualizacion)
+                VALUES (?, 1, CAST(? AS date), CAST(? AS timestamp), CAST(? AS timestamp), ?, 40000, now(), now())
                 """, recursoId, inicio.substring(0, 10), inicio, fin, estado);
     }
 
@@ -94,5 +94,16 @@ class EsquemaTurnosIntegrationTest {
         assertThatCode(() ->
                 insertarTurno("2026-12-10 19:00:00", "2026-12-10 20:00:00", "CONFIRMADO"))
                 .doesNotThrowAnyException();
+    }
+    @Test
+    void unTurnoConPrecioNegativo_laBaseLoRechaza() {
+        assertThatThrownBy(() -> jdbc.update("""
+                INSERT INTO turnos (recurso_id, usuario_id, fecha_jornada, fecha_hora_inicio,
+                                    fecha_hora_fin, estado, precio, fecha_creacion, fecha_actualizacion)
+                VALUES (?, 1, DATE '2026-12-10', TIMESTAMP '2026-12-10 18:00:00',
+                        TIMESTAMP '2026-12-10 19:00:00', 'CONFIRMADO', -1, now(), now())
+                """, recursoId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_turnos_precio");
     }
 }

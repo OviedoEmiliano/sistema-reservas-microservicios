@@ -84,8 +84,8 @@ class DisponibilidadControllerIntegrationTest {
     private void insertarTurno(Long recurso, String jornada, String inicio, String fin, String estado) {
         jdbc.update("""
                 INSERT INTO turnos (recurso_id, usuario_id, fecha_jornada, fecha_hora_inicio,
-                                    fecha_hora_fin, estado, fecha_creacion, fecha_actualizacion)
-                VALUES (?, 1, CAST(? AS date), CAST(? AS timestamp), CAST(? AS timestamp), ?, now(), now())
+                                    fecha_hora_fin, estado, precio, fecha_creacion, fecha_actualizacion)
+                VALUES (?, 1, CAST(? AS date), CAST(? AS timestamp), CAST(? AS timestamp), ?, 40000, now(), now())
                 """, recurso, jornada, inicio, fin, estado);
     }
 

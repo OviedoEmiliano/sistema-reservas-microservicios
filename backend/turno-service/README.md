@@ -6,7 +6,7 @@ Microservicio de turnos y reservas del sistema de Reservas. Es un sistema genér
 
 ## Estado
 
-🚧 **En desarrollo.** Ya están la base técnica, el esquema de base de datos con Flyway, las entidades JPA, los tests de integración del esquema, el CI y el CRUD de rubros, locales y recursos y los horarios, con manejo de errores `ProblemDetail` y documentación Swagger. También están los horarios con vigencia y precio y el cálculo de turnos libres. Lo próximo son las reservas.
+🚧 **En desarrollo.** Ya están la base técnica, el esquema de base de datos con Flyway, las entidades JPA, los tests de integración del esquema, el CI y el CRUD de rubros, locales y recursos y los horarios, con manejo de errores `ProblemDetail` y documentación Swagger. También están los horarios con vigencia y precio y el cálculo de turnos libres y la reserva de turnos con su precio. Lo próximo son los estados del turno (confirmar, cancelar y marcar ausente).
 
 ---
 
@@ -52,6 +52,8 @@ Los scripts están en `src/main/resources/db/migration`, con el formato `V<versi
 `V1__crear_esquema_turnos.sql` crea todo el esquema inicial, con sus claves foráneas, checks, índices y constraints con nombre (`fk_`, `ck_`, `uk_`, `ex_`).
 
 `V2__agregar_precio_a_horarios.sql` agrega la columna `precio NUMERIC(12,2)` a `horarios`, con `CHECK (precio >= 0)`.
+
+`V3__agregar_precio_a_turnos.sql` agrega la misma columna a `turnos`, donde se guarda una copia del precio al reservar.
 
 ## Modelo de datos
 
@@ -107,6 +109,7 @@ erDiagram
         timestamp fecha_hora_inicio
         timestamp fecha_hora_fin
         varchar estado
+        numeric precio "copia del horario al reservar"
     }
     USUARIO {
         bigint id PK "vive en usuario-service"
@@ -121,7 +124,7 @@ Las líneas punteadas son las referencias a `usuario-service`: `dueno_id` y `usu
 | `Local` | Un negocio, con su dueño | `duenoId` apunta a `usuario-service`; puede pisar las políticas del rubro; baja lógica con `activo` |
 | `Recurso` | Lo que se reserva (Cancha 1, Peluquero Juan) | Un local atiende varios turnos en paralelo, uno por recurso |
 | `Horario` | Regla semanal de disponibilidad | Día, franja, duración del turno, precio por turno y vigencia (`vigenteDesde`, `vigenteHasta`); si `horaFin` es menor que `horaInicio`, la franja cruza la medianoche |
-| `Turno` | Una reserva | `usuarioId` apunta a `usuario-service`; inicio y fin como `TIMESTAMP`, más `fechaJornada`; estado |
+| `Turno` | Una reserva | `usuarioId` apunta a `usuario-service`; inicio y fin como `TIMESTAMP`, más `fechaJornada`; estado y precio (copia del horario al reservar) |
 
 ### Estados del turno
 
@@ -132,7 +135,7 @@ Las líneas punteadas son las referencias a `usuario-service`: `dueno_id` y `usu
 * **Sin claves foráneas hacia usuarios:** `duenoId` y `usuarioId` son `Long` simples. Cada servicio tiene su propia base (*database per service*), y la integridad entre servicios la maneja la aplicación.
 * **Hora de pared:** los turnos usan `TIMESTAMP` sin zona y `LocalDateTime`, porque un turno es una hora del local (por ejemplo, "sábado 18:00") y no un instante global. Esto permite turnos pasada la medianoche.
 * **Un horario no se edita:** se cierra con `vigenteHasta` y se crea uno nuevo, para que los reportes de meses anteriores queden exactos.
-* **El precio vive en el horario:** cada franja tiene su precio por turno (permite precios distintos según el horario). Se guarda como `NUMERIC(12,2)` y se maneja como `BigDecimal`. Cuando existan las reservas, cada turno guardará una copia del precio al reservar, para que un cambio posterior no altere el historial ni los informes.
+* **El precio vive en el horario:** cada franja tiene su precio por turno (permite precios distintos según el horario). Se guarda como `NUMERIC(12,2)` y se maneja como `BigDecimal`. Al reservar, cada turno guarda una copia del precio, para que un cambio posterior del horario no altere el historial ni los informes.
 * **Sin registro de cobros:** los pagos se hacen en el local y el sistema no los registra; el estado `COMPLETADO` indica que el servicio se prestó y se cobró.
 * **`equals` y `hashCode` con proxies de Hibernate:** se usan getters y un `hashCode` fijo, igual que en `usuario-service`.
 
@@ -162,7 +165,7 @@ cd backend/turno-service
 * **Unitarios (`EstadoTurnoTest`):** prueban qué estados ocupan el horario, sin Spring ni base de datos.
 * **Contexto (`TurnoServiceApplicationTests`):** levanta la aplicación contra un PostgreSQL de Testcontainers. Con `ddl-auto=validate`, comprueba que las entidades coinciden con el esquema que crea Flyway.
 * **Esquema (`EsquemaTurnosIntegrationTest`):** verifica contra un Postgres real que las tablas existen y que el constraint rechaza solapamientos, deja pasar un turno sobre otro cancelado y acepta turnos consecutivos.
-* **Servicios (`RubroServiceTest`, `LocalServiceTest`, `RecursoServiceTest`, `HorarioServiceTest`, `DisponibilidadServiceTest`):** con Mockito, cubren las reglas de negocio y los errores 404 y 409 sin Spring ni base de datos.
+* **Servicios (`RubroServiceTest`, `LocalServiceTest`, `RecursoServiceTest`, `HorarioServiceTest`, `DisponibilidadServiceTest`, `TurnoServiceTest`):** con Mockito, cubren las reglas de negocio y los errores 404 y 409 sin Spring ni base de datos.
 * **Capa web (`*ControllerWebTest`):** `@WebMvcTest` con el service simulado; verifican rutas, códigos de estado, validaciones y el header `Location`.
 * **Integración de controllers (`*ControllerIntegrationTest`):** flujo completo por HTTP contra PostgreSQL real, incluidos los ciclos de baja y reactivación y la carga de relaciones sin errores de lazy loading.
 * **Manejo de errores (`GlobalExceptionHandlerTest`):** formato de las respuestas `ProblemDetail`.
@@ -246,11 +249,30 @@ Ejemplo de respuesta para `?fecha=2027-03-15`:
 ]
 ```
 
+### Turnos
+
+| Método | Endpoint | Descripción |
+|---|---|---|
+| `POST` | `/api/recursos/{recursoId}/turnos` | Reserva un turno libre (`201` con `Location`, estado `SOLICITADO`); `400` si el body es inválido, `404` si el recurso no existe, `409` si el turno no está disponible o ya fue ocupado |
+| `GET` | `/api/turnos/{id}` | Obtiene un turno; `404` si no existe |
+| `GET` | `/api/turnos?usuarioId=` | Lista los turnos de un usuario, del más reciente al más antiguo, en cualquier estado |
+
+Ejemplo de reserva (los datos tienen que coincidir exactamente con un turno que devuelve la disponibilidad):
+
+```json
+{
+  "usuarioId": 5,
+  "fecha": "2030-03-04",
+  "inicio": "2030-03-04T19:00:00",
+  "fin": "2030-03-04T20:00:00"
+}
+```
+
 ### Previstos
 
 | Recurso | Endpoints |
 |---|---|
-| Turnos | reservar, confirmar, cancelar y marcar ausente, como acciones (`POST /api/turnos/{id}/confirmar`, etc.) |
+| Estados del turno | confirmar, cancelar, marcar ausente y completar, como acciones (`POST /api/turnos/{id}/confirmar`, etc.) |
 
 ### Reglas de negocio
 
@@ -270,6 +292,15 @@ Ejemplo de respuesta para `?fecha=2027-03-15`:
 * **Lista vacía, no error:** si la fecha ya pasó, si no hay horarios vigentes ese día o si el recurso o su local están dados de baja, responde `200` con `[]`. Solo un recurso inexistente devuelve `404`.
 * **Hoy:** no se ofrecen los turnos que ya empezaron.
 
+**Reservas**
+
+* **Tiene que ser un turno de la disponibilidad:** la reserva se valida contra los turnos libres que calcula la disponibilidad, con `fecha`, `inicio` y `fin` exactos. Hay una sola regla de qué es un turno válido.
+* **El precio no lo manda el cliente:** se copia del turno libre al reservar y queda guardado en el turno. El estado inicial es siempre `SOLICITADO`.
+* **Un solo `409` para todo lo no disponible:** un horario inexistente, un turno ya ocupado, y un recurso o local dados de baja devuelven el mismo mensaje.
+* **Doble reserva:** además de la verificación contra la disponibilidad, el constraint de la base rechaza los solapamientos. Si dos personas reservan a la vez, una consigue el turno y la otra recibe `409`.
+* **Jornada:** un turno de madrugada de una franja que cruza la medianoche se guarda con la jornada del día en que empezó la franja.
+* **Pendiente:** `usuarioId` se recibe en el body y no se valida contra `usuario-service`; saldrá del token cuando exista autenticación con JWT, y entonces solo podrán ver un turno quien lo reservó o el dueño del local. El listado todavía no está paginado.
+
 **Rubros, locales y recursos**
 
 * **Política efectiva:** cada local puede definir sus propios `minutosLimiteConfirmacion` y `minutosAnticipacionCancelacion`; si no los define (o los envía vacíos en un `PUT`), vale la del rubro. La respuesta expone el valor ya resuelto (`...Efectivo`).
@@ -286,7 +317,8 @@ Ejemplo de respuesta para `?fecha=2027-03-15`:
 - [x] CRUD de rubros, locales y recursos, con manejo de errores `ProblemDetail` y Swagger
 - [x] Horarios con vigencia y precio, con control de solapamientos
 - [x] Cálculo de disponibilidad de turnos libres
-- [ ] Reservas: reservar, confirmar, cancelar y marcar ausente (409 ante doble reserva)
+- [x] Reservar y consultar turnos, con el precio copiado y `409` ante doble reserva
+- [ ] Estados del turno: confirmar, cancelar, marcar ausente y completar, con las políticas de plazos
 - [ ] Integración con `usuario-service` (validar usuarios) y baja lógica
 - [ ] Tareas programadas: vencimiento de turnos sin confirmar, recordatorios y cierre de jornada
 - [ ] Mínimo de cobertura exigido en el build

@@ -51,6 +51,12 @@ public class TurnoService {
         turno.setFechaHoraFin(libre.fin());
         turno.setPrecio(libre.precio());
 
+        // Si ya no queda tiempo para esperar la confirmación del local, el turno nace confirmado
+        int limite = recurso.getLocal().getMinutosLimiteConfirmacionEfectivo();
+        if (ahora().isAfter(libre.inicio().minusMinutes(limite))) {
+            turno.confirmar();
+        }
+
         try {
             // saveAndFlush para que el constraint de la base salte acá y no al cerrar la transacción
             return turnoRepository.saveAndFlush(turno);

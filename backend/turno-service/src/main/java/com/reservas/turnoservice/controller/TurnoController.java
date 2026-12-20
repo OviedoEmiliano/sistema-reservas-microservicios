@@ -43,8 +43,9 @@ public class TurnoController {
             description = """
                     Reserva un turno libre del recurso. Los datos del turno (fecha, inicio y fin) tienen que \
                     coincidir exactamente con uno de los que devuelve la disponibilidad. El precio no se envía: \
-                    se copia del turno libre al reservar, y el turno queda en estado SOLICITADO. \
-                    Si el turno no existe, ya fue ocupado o el recurso o su local están dados de baja, \
+                    se copia del turno libre al reservar. El turno queda SOLICITADO, salvo que ya no quede tiempo \
+                    para esperar la confirmación del local (según su política de plazo): en ese caso nace \
+                    CONFIRMADO. Si el turno no existe, ya fue ocupado o el recurso o su local están dados de baja, \
                     responde 409.""")
     @ApiResponses({
             @ApiResponse(

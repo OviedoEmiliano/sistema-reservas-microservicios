@@ -318,4 +318,118 @@ class TurnoControllerWebTest {
 
         verifyNoInteractions(turnoService);
     }
+    // ---------- acciones sobre un turno ----------
+
+    @Test
+    void confirmar_devuelve200ConElTurnoConfirmado() throws Exception {
+        Turno turno = turnoReservado();
+        turno.confirmar();
+        when(turnoService.confirmar(10L)).thenReturn(turno);
+
+        mockMvc.perform(post("/api/turnos/10/confirmar"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.id").value(10))
+                .andExpect(jsonPath("$.estado").value("CONFIRMADO"))
+                .andExpect(jsonPath("$.recursoNombre").value("Cancha 1"))
+                .andExpect(jsonPath("$.precio").value(40000.0));
+
+        verify(turnoService).confirmar(10L);
+    }
+
+    @Test
+    void cancelar_devuelve200ConElTurnoCancelado() throws Exception {
+        Turno turno = turnoReservado();
+        turno.cancelar();
+        when(turnoService.cancelar(10L)).thenReturn(turno);
+
+        mockMvc.perform(post("/api/turnos/10/cancelar"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(10))
+                .andExpect(jsonPath("$.estado").value("CANCELADO"));
+
+        verify(turnoService).cancelar(10L);
+    }
+
+    @Test
+    void completar_devuelve200ConElTurnoCompletado() throws Exception {
+        Turno turno = turnoReservado();
+        turno.confirmar();
+        turno.completar();
+        when(turnoService.completar(10L)).thenReturn(turno);
+
+        mockMvc.perform(post("/api/turnos/10/completar"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(10))
+                .andExpect(jsonPath("$.estado").value("COMPLETADO"));
+
+        verify(turnoService).completar(10L);
+    }
+
+    @Test
+    void marcarAusente_devuelve200ConElTurnoAusente() throws Exception {
+        Turno turno = turnoReservado();
+        turno.confirmar();
+        turno.marcarAusente();
+        when(turnoService.marcarAusente(10L)).thenReturn(turno);
+
+        mockMvc.perform(post("/api/turnos/10/marcar-ausente"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(10))
+                .andExpect(jsonPath("$.estado").value("AUSENTE"));
+
+        verify(turnoService).marcarAusente(10L);
+    }
+
+    /** Hace que la acción indicada del service lance el error dado. */
+    private void elServiceLanza(String accion, Throwable error) {
+        switch (accion) {
+            case "confirmar" -> when(turnoService.confirmar(10L)).thenThrow(error);
+            case "cancelar" -> when(turnoService.cancelar(10L)).thenThrow(error);
+            case "completar" -> when(turnoService.completar(10L)).thenThrow(error);
+            case "marcar-ausente" -> when(turnoService.marcarAusente(10L)).thenThrow(error);
+            default -> throw new IllegalArgumentException(accion);
+        }
+    }
+
+    @ParameterizedTest(name = "{0} de un turno inexistente → 404")
+    @ValueSource(strings = {"confirmar", "cancelar", "completar", "marcar-ausente"})
+    void lasAcciones_conUnTurnoInexistente_devuelven404(String accion) throws Exception {
+        elServiceLanza(accion, new EntidadNoEncontradaException("Turno", 10L));
+
+        mockMvc.perform(post("/api/turnos/10/" + accion))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(404));
+    }
+
+    @ParameterizedTest(name = "{0} no permitido → 409")
+    @ValueSource(strings = {"confirmar", "cancelar", "completar", "marcar-ausente"})
+    void lasAcciones_cuandoElServiceRechazaLaTransicion_devuelven409ConElMensaje(String accion) throws Exception {
+        elServiceLanza(accion, new ConflictoDeNegocioException("El turno no admite esa acción"));
+
+        mockMvc.perform(post("/api/turnos/10/" + accion))
+                .andExpect(status().isConflict())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.detail").value("El turno no admite esa acción"));
+    }
+
+    @ParameterizedTest(name = "{0} con un id no numérico → 400")
+    @ValueSource(strings = {"confirmar", "cancelar", "completar", "marcar-ausente"})
+    void lasAcciones_conUnIdNoNumerico_devuelven400(String accion) throws Exception {
+        mockMvc.perform(post("/api/turnos/abc/" + accion))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(turnoService);
+    }
+
+    @ParameterizedTest(name = "GET de {0} → 405")
+    @ValueSource(strings = {"confirmar", "cancelar", "completar", "marcar-ausente"})
+    void lasAcciones_soloAdmitenPost(String accion) throws Exception {
+        mockMvc.perform(get("/api/turnos/10/" + accion))
+                .andExpect(status().isMethodNotAllowed());
+
+        verifyNoInteractions(turnoService);
+    }
 }

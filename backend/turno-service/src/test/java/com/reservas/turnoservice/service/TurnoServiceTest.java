@@ -11,16 +11,19 @@ import com.reservas.turnoservice.exception.ConflictoDeNegocioException;
 import com.reservas.turnoservice.exception.EntidadNoEncontradaException;
 import com.reservas.turnoservice.model.dto.TurnoLibreDTO;
 import com.reservas.turnoservice.model.dto.TurnoRequestDTO;
+import com.reservas.turnoservice.model.entity.Local;
 import com.reservas.turnoservice.model.entity.Recurso;
+import com.reservas.turnoservice.model.entity.Rubro;
 import com.reservas.turnoservice.model.entity.Turno;
 import com.reservas.turnoservice.model.enums.EstadoTurno;
 import com.reservas.turnoservice.repository.RecursoRepository;
 import com.reservas.turnoservice.repository.TurnoRepository;
 import java.math.BigDecimal;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
+import java.time.*;
 import java.util.List;
 import java.util.Optional;
+
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -44,15 +47,34 @@ class TurnoServiceTest {
     @Mock
     private TurnoRepository turnoRepository;
 
-    @InjectMocks
     private TurnoService turnoService;
 
     // ---------- helpers ----------
 
+    @BeforeEach
+    void crearService() {
+        // Lunes 4 de marzo de 2030, 10:00 en Buenos Aires
+        Clock reloj = Clock.fixed(Instant.parse("2030-03-04T13:00:00Z"), ZoneId.of("America/Argentina/Buenos_Aires"));
+        turnoService = new TurnoService(disponibilidadService, recursoRepository, turnoRepository, reloj);
+    }
     private Recurso recurso() {
+        return recurso(null);
+    }
+
+    private Recurso recurso(Integer limiteConfirmacionLocal) {
+        Rubro rubro = new Rubro();
+        rubro.setNombre("Canchas");
+        rubro.setMinutosLimiteConfirmacion(60);
+        rubro.setMinutosAnticipacionCancelacion(120);
+
+        Local local = new Local();
+        local.setRubro(rubro);
+        local.setMinutosLimiteConfirmacion(limiteConfirmacionLocal);
+
         Recurso recurso = new Recurso();
         ReflectionTestUtils.setField(recurso, "id", 1L);
         recurso.setNombre("Cancha 1");
+        recurso.setLocal(local);
         return recurso;
     }
 
@@ -126,6 +148,44 @@ class TurnoServiceTest {
 
         assertThat(resultado.getFechaJornada()).isEqualTo(LUNES);
         assertThat(resultado.getFechaHoraInicio()).isEqualTo(inicio);
+    }
+
+    @Test
+    void reservar_cuandoYaNoQuedaTiempoParaConfirmar_elTurnoNaceConfirmado() {
+        // Son las 10:00 y el límite del rubro es 60: un turno de las 10:30 ya no llega a confirmarse
+        LocalDateTime inicio = LUNES.atTime(10, 30);
+        LocalDateTime fin = LUNES.atTime(11, 30);
+        hayTurnosLibres(libre(inicio, fin, "40000.00"));
+        elRepositoryGuardaYDevuelveElMismoTurno();
+
+        Turno resultado = turnoService.reservar(1L, pedido(LUNES, inicio, fin));
+
+        assertThat(resultado.getEstado()).isEqualTo(EstadoTurno.CONFIRMADO);
+    }
+
+    @Test
+    void reservar_justoEnElLimiteDeConfirmacion_elTurnoQuedaSolicitado() {
+        // A las 10:00 con límite 60, un turno de las 11:00 todavía puede confirmarse
+        LocalDateTime inicio = LUNES.atTime(11, 0);
+        LocalDateTime fin = LUNES.atTime(12, 0);
+        hayTurnosLibres(libre(inicio, fin, "40000.00"));
+        elRepositoryGuardaYDevuelveElMismoTurno();
+
+        Turno resultado = turnoService.reservar(1L, pedido(LUNES, inicio, fin));
+
+        assertThat(resultado.getEstado()).isEqualTo(EstadoTurno.SOLICITADO);
+    }
+
+    @Test
+    void reservar_conPoliticaDelLocal_usaElLimiteDelLocalYNoElDelRubro() {
+        // Con el límite del rubro (60) quedaría SOLICITADO; el local exige confirmar 10 horas antes
+        hayTurnosLibres(libreDeLaHora(19, "40000.00"));
+        when(recursoRepository.findById(1L)).thenReturn(Optional.of(recurso(600)));
+        when(turnoRepository.saveAndFlush(any(Turno.class))).thenAnswer(invocacion -> invocacion.getArgument(0));
+
+        Turno resultado = turnoService.reservar(1L, pedidoDeLaHora(19));
+
+        assertThat(resultado.getEstado()).isEqualTo(EstadoTurno.CONFIRMADO);
     }
 
     // ---------- turno que no se puede reservar ----------

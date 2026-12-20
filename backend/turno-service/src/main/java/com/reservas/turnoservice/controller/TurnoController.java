@@ -11,6 +11,9 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import java.util.List;
 import jakarta.validation.Valid;
 import java.net.URI;
 import lombok.RequiredArgsConstructor;
@@ -22,6 +25,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 
 @RestController
 @RequestMapping("/api")
@@ -70,5 +75,47 @@ public class TurnoController {
                 .toUri();
 
         return ResponseEntity.created(ubicacion).body(turnoMapper.toResponseDTO(turno));
+    }
+    @GetMapping("/turnos/{id}")
+    @Operation(
+            summary = "Obtener un turno",
+            description = "Devuelve un turno con su estado y el precio que se copió al reservar.")
+    @ApiResponses({
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "Turno encontrado",
+                    content = @Content(schema = @Schema(implementation = TurnoResponseDTO.class))),
+            @ApiResponse(
+                    responseCode = "404",
+                    description = "El turno no existe",
+                    content = @Content(schema = @Schema(implementation = ProblemDetail.class)))
+    })
+    public TurnoResponseDTO obtener(@PathVariable Long id) {
+        return turnoMapper.toResponseDTO(turnoService.obtener(id));
+    }
+
+    @GetMapping("/turnos")
+    @Operation(
+            summary = "Listar los turnos de un usuario",
+            description = """
+                    Devuelve los turnos del usuario, del más reciente al más antiguo, en cualquier estado. \
+                    Si no tiene turnos, devuelve una lista vacía. El usuario se indica por parámetro de forma \
+                    temporal: saldrá del token cuando exista autenticación.""")
+    @ApiResponses({
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "Turnos del usuario (puede ser una lista vacía)",
+                    content = @Content(array = @ArraySchema(schema = @Schema(implementation = TurnoResponseDTO.class)))),
+            @ApiResponse(
+                    responseCode = "400",
+                    description = "El usuarioId falta o no es un número",
+                    content = @Content(schema = @Schema(implementation = ProblemDetail.class)))
+    })
+    public List<TurnoResponseDTO> listarPorUsuario(
+            @Parameter(description = "Id del usuario", example = "5")
+            @RequestParam Long usuarioId) {
+        return turnoService.listarPorUsuario(usuarioId).stream()
+                .map(turnoMapper::toResponseDTO)
+                .toList();
     }
 }

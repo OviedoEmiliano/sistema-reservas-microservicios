@@ -6,7 +6,7 @@ Microservicio de turnos y reservas del sistema de Reservas. Es un sistema genér
 
 ## Estado
 
-🚧 **En desarrollo.** Ya están la base técnica, el esquema de base de datos con Flyway, las entidades JPA, los tests de integración del esquema, el CI y el CRUD de rubros, locales y recursos y los horarios, con manejo de errores `ProblemDetail` y documentación Swagger. También están los horarios con vigencia y precio y el cálculo de turnos libres y la reserva de turnos con su precio. Lo próximo son los estados del turno (confirmar, cancelar y marcar ausente).
+🚧 **En desarrollo.** Ya están la base técnica, el esquema de base de datos con Flyway, las entidades JPA, los tests de integración del esquema, el CI y el CRUD de rubros, locales y recursos y los horarios, con manejo de errores `ProblemDetail` y documentación Swagger. También están los horarios con vigencia y precio y el cálculo de turnos libres la reserva de turnos con su precio y el ciclo de vida del turno (confirmar, cancelar, completar y marcar ausente, con sus plazos). Lo próximo son las tareas programadas y la integración con `usuario-service`.
 
 ---
 
@@ -130,6 +130,26 @@ Las líneas punteadas son las referencias a `usuario-service`: `dueno_id` y `usu
 
 `SOLICITADO`, `CONFIRMADO`, `CANCELADO`, `VENCIDO`, `COMPLETADO`, `AUSENTE`. Los turnos libres no se guardan: se calculan al consultar a partir de los horarios, así que solo se persisten las reservas.
 
+```mermaid
+stateDiagram-v2
+    [*] --> SOLICITADO: reservar
+    [*] --> CONFIRMADO: reservar fuera del plazo de confirmación
+    SOLICITADO --> CONFIRMADO: confirmar
+    SOLICITADO --> CANCELADO: cancelar
+    SOLICITADO --> VENCIDO: vencer (tarea programada)
+    CONFIRMADO --> CANCELADO: cancelar
+    CONFIRMADO --> COMPLETADO: completar
+    CONFIRMADO --> AUSENTE: marcar ausente
+    CANCELADO --> [*]
+    VENCIDO --> [*]
+    COMPLETADO --> [*]
+    AUSENTE --> [*]
+```
+
+* **Estados finales:** `CANCELADO`, `VENCIDO`, `COMPLETADO` y `AUSENTE` no tienen salida. En particular, un turno cancelado o vencido no se revive: libera su lugar y otra persona pudo haberlo reservado.
+* **Qué ocupa el lugar:** `SOLICITADO`, `CONFIRMADO`, `COMPLETADO` y `AUSENTE`. Cancelar o vencer un turno libera el horario.
+* **Una sola fuente de verdad:** la tabla de transiciones vive en el enum `EstadoTurno` y el `Turno` solo cambia de estado mediante sus acciones (`confirmar()`, `cancelar()`, etc.), que rechazan con `409` lo que la tabla no permite.
+
 ### Decisiones de diseño
 
 * **Sin claves foráneas hacia usuarios:** `duenoId` y `usuarioId` son `Long` simples. Cada servicio tiene su propia base (*database per service*), y la integridad entre servicios la maneja la aplicación.
@@ -162,10 +182,10 @@ cd backend/turno-service
 ./mvnw verify   # además genera el reporte de cobertura
 ```
 
-* **Unitarios (`EstadoTurnoTest`):** prueban qué estados ocupan el horario, sin Spring ni base de datos.
+* **Unitarios (`EstadoTurnoTest`, `TurnoTest`):** prueban qué estados ocupan el horario, la tabla de transiciones y las acciones de la entidad, sin Spring ni base de datos.
 * **Contexto (`TurnoServiceApplicationTests`):** levanta la aplicación contra un PostgreSQL de Testcontainers. Con `ddl-auto=validate`, comprueba que las entidades coinciden con el esquema que crea Flyway.
 * **Esquema (`EsquemaTurnosIntegrationTest`):** verifica contra un Postgres real que las tablas existen y que el constraint rechaza solapamientos, deja pasar un turno sobre otro cancelado y acepta turnos consecutivos.
-* **Servicios (`RubroServiceTest`, `LocalServiceTest`, `RecursoServiceTest`, `HorarioServiceTest`, `DisponibilidadServiceTest`, `TurnoServiceTest`):** con Mockito, cubren las reglas de negocio y los errores 404 y 409 sin Spring ni base de datos.
+* **Servicios (`RubroServiceTest`, `LocalServiceTest`, `RecursoServiceTest`, `HorarioServiceTest`, `DisponibilidadServiceTest`, `TurnoServiceTest`, `TurnoServiceEstadosTest`):** con Mockito, cubren las reglas de negocio y los errores 404 y 409 sin Spring ni base de datos.
 * **Capa web (`*ControllerWebTest`):** `@WebMvcTest` con el service simulado; verifican rutas, códigos de estado, validaciones y el header `Location`.
 * **Integración de controllers (`*ControllerIntegrationTest`):** flujo completo por HTTP contra PostgreSQL real, incluidos los ciclos de baja y reactivación y la carga de relaciones sin errores de lazy loading.
 * **Manejo de errores (`GlobalExceptionHandlerTest`):** formato de las respuestas `ProblemDetail`.
@@ -256,6 +276,12 @@ Ejemplo de respuesta para `?fecha=2027-03-15`:
 | `POST` | `/api/recursos/{recursoId}/turnos` | Reserva un turno libre (`201` con `Location`, estado `SOLICITADO`); `400` si el body es inválido, `404` si el recurso no existe, `409` si el turno no está disponible o ya fue ocupado |
 | `GET` | `/api/turnos/{id}` | Obtiene un turno; `404` si no existe |
 | `GET` | `/api/turnos?usuarioId=` | Lista los turnos de un usuario, del más reciente al más antiguo, en cualquier estado |
+| `POST` | `/api/turnos/{id}/confirmar` | `SOLICITADO` a `CONFIRMADO`, hasta cierta cantidad de minutos antes del inicio; `404` si no existe, `409` si el estado no lo permite o el plazo venció |
+| `POST` | `/api/turnos/{id}/cancelar` | `SOLICITADO` o `CONFIRMADO` a `CANCELADO`, con una anticipación mínima; libera el lugar; `404` y `409` |
+| `POST` | `/api/turnos/{id}/completar` | `CONFIRMADO` a `COMPLETADO`, una vez que el turno empezó; `404` y `409` |
+| `POST` | `/api/turnos/{id}/marcar-ausente` | `CONFIRMADO` a `AUSENTE`, una vez que el turno empezó; `404` y `409` |
+
+Las cuatro acciones no llevan body y devuelven el turno actualizado (`200`).
 
 Ejemplo de reserva (los datos tienen que coincidir exactamente con un turno que devuelve la disponibilidad):
 
@@ -267,12 +293,6 @@ Ejemplo de reserva (los datos tienen que coincidir exactamente con un turno que 
   "fin": "2030-03-04T20:00:00"
 }
 ```
-
-### Previstos
-
-| Recurso | Endpoints |
-|---|---|
-| Estados del turno | confirmar, cancelar, marcar ausente y completar, como acciones (`POST /api/turnos/{id}/confirmar`, etc.) |
 
 ### Reglas de negocio
 
@@ -292,10 +312,19 @@ Ejemplo de reserva (los datos tienen que coincidir exactamente con un turno que 
 * **Lista vacía, no error:** si la fecha ya pasó, si no hay horarios vigentes ese día o si el recurso o su local están dados de baja, responde `200` con `[]`. Solo un recurso inexistente devuelve `404`.
 * **Hoy:** no se ofrecen los turnos que ya empezaron.
 
+**Estados del turno**
+
+* **Plazos por política:** cada local define sus plazos o, si no lo hace, rige el de su rubro. `minutosLimiteConfirmacion` es la cantidad de minutos antes del inicio hasta la que se puede confirmar, y `minutosAnticipacionCancelacion`, la anticipación mínima para cancelar (turnos `SOLICITADO` y `CONFIRMADO`). Los límites son inclusivos.
+* **Completar y marcar ausente:** solo después de que el turno empezó.
+* **Reserva fuera del plazo de confirmación:** si al reservar ya pasó el momento límite para confirmar, el turno nace `CONFIRMADO` en lugar de quedar esperando una confirmación que ya no llega a tiempo.
+* **Primero el estado, después el tiempo:** si la acción no corresponde al estado actual, el `409` habla del estado; si el estado lo permite pero el plazo no se cumple, la transacción se revierte y el turno queda como estaba.
+* **Cancelar dos veces da `409`:** los estados finales no admiten más acciones.
+* **Pendiente:** hoy cualquiera puede ejecutar cualquier acción. Con JWT y roles, el cliente cancelará su propio turno con el plazo de anticipación, y el dueño del local podrá confirmar, completar, marcar ausente y cancelar sin restricción de plazo. El vencimiento automático de turnos sin confirmar (`vencer()`) queda para las tareas programadas, y el control de concurrencia (columna `version`) para más adelante; mientras tanto el front bloquea las acciones hasta que termina la operación.
+
 **Reservas**
 
 * **Tiene que ser un turno de la disponibilidad:** la reserva se valida contra los turnos libres que calcula la disponibilidad, con `fecha`, `inicio` y `fin` exactos. Hay una sola regla de qué es un turno válido.
-* **El precio no lo manda el cliente:** se copia del turno libre al reservar y queda guardado en el turno. El estado inicial es siempre `SOLICITADO`.
+* **El precio no lo manda el cliente:** se copia del turno libre al reservar y queda guardado en el turno. El turno queda `SOLICITADO`, salvo que ya no quede tiempo para esperar la confirmación del local: en ese caso nace `CONFIRMADO`.
 * **Un solo `409` para todo lo no disponible:** un horario inexistente, un turno ya ocupado, y un recurso o local dados de baja devuelven el mismo mensaje.
 * **Doble reserva:** además de la verificación contra la disponibilidad, el constraint de la base rechaza los solapamientos. Si dos personas reservan a la vez, una consigue el turno y la otra recibe `409`.
 * **Jornada:** un turno de madrugada de una franja que cruza la medianoche se guarda con la jornada del día en que empezó la franja.
@@ -318,7 +347,8 @@ Ejemplo de reserva (los datos tienen que coincidir exactamente con un turno que 
 - [x] Horarios con vigencia y precio, con control de solapamientos
 - [x] Cálculo de disponibilidad de turnos libres
 - [x] Reservar y consultar turnos, con el precio copiado y `409` ante doble reserva
-- [ ] Estados del turno: confirmar, cancelar, marcar ausente y completar, con las políticas de plazos
+- [x] Estados del turno: confirmar, cancelar, completar y marcar ausente, con plazos por política y diagrama de estados
 - [ ] Integración con `usuario-service` (validar usuarios) y baja lógica
 - [ ] Tareas programadas: vencimiento de turnos sin confirmar, recordatorios y cierre de jornada
+- [ ] Control de concurrencia en los turnos (columna `version`) y autorización por rol con JWT
 - [ ] Mínimo de cobertura exigido en el build

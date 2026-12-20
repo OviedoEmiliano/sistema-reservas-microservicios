@@ -8,6 +8,8 @@ import org.hibernate.annotations.UpdateTimestamp;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import com.reservas.turnoservice.exception.ConflictoDeNegocioException;
+
 
 @Getter
 @Setter
@@ -43,6 +45,7 @@ public class Turno {
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
+    @Setter(AccessLevel.NONE) // el estado solo cambia con las transiciones de abajo
     private EstadoTurno estado = EstadoTurno.SOLICITADO;
 
     @CreationTimestamp
@@ -56,6 +59,35 @@ public class Turno {
     // Copia del precio del turno libre al reservar (no se recalcula si el horario cambia después)
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal precio;
+
+    // ---------- transiciones de estado ----------
+
+    public void confirmar() {
+        pasarA(EstadoTurno.CONFIRMADO, "confirmar");
+    }
+
+    public void cancelar() {
+        pasarA(EstadoTurno.CANCELADO, "cancelar");
+    }
+
+    public void completar() {
+        pasarA(EstadoTurno.COMPLETADO, "completar");
+    }
+
+    public void marcarAusente() {
+        pasarA(EstadoTurno.AUSENTE, "marcar como ausente");
+    }
+
+    public void vencer() {
+        pasarA(EstadoTurno.VENCIDO, "vencer");
+    }
+
+    private void pasarA(EstadoTurno destino, String accion) {
+        if (!estado.puedePasarA(destino)) {
+            throw new ConflictoDeNegocioException("No se puede " + accion + " un turno en estado " + estado);
+        }
+        estado = destino;
+    }
 
     @Override
     public boolean equals(Object o) {

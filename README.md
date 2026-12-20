@@ -12,7 +12,7 @@ Proyecto backend de práctica orientado a portfolio, construido con Spring Boot 
 | Servicio | Estado | Descripción |
 |---|---|---|
 | [`usuario-service`](backend/usuario-service/README.md) | ✅ Completo | CRUD de usuarios con contraseñas hasheadas (BCrypt), documentación Swagger, migraciones con Flyway, tests unitarios, de capa web y de integración, cobertura con JaCoCo y CI |
-| [`turno-service`](backend/turno-service/README.md) | 🚧 En desarrollo | Lógica core de turnos/reservas. Hecho: esquema con Flyway (con constraint contra doble reserva), entidades JPA, CRUD de rubros, locales y recursos con baja lógica, horarios con vigencia y precio, cálculo de turnos libres, reserva de turnos con su precio, Swagger, tests y CI. Próximo: estados del turno |
+| [`turno-service`](backend/turno-service/README.md) | 🚧 En desarrollo | Lógica core de turnos/reservas. Hecho: esquema con Flyway (con constraint contra doble reserva), entidades JPA, CRUD de rubros, locales y recursos con baja lógica, horarios con vigencia y precio, cálculo de turnos libres, reserva de turnos con su precio, ciclo de vida del turno (confirmar, cancelar, completar y marcar ausente), Swagger, tests y CI. Próximo: tareas programadas |
 | `api-gateway` | 🚧 Scaffolding inicial | Punto de entrada único, ruteo hacia los microservicios |
 | `frontend` (React) | ⏳ Pendiente | Se desarrollará una vez completo el backend |
 
@@ -129,7 +129,7 @@ Detalle completo (DTOs, validaciones, errores y decisiones de diseño) en el [RE
 | Recursos | `POST` y `GET /api/locales/{localId}/recursos`, `GET`, `PUT` y `DELETE` (baja lógica) en `/api/recursos/{id}`, `POST /api/recursos/{id}/reactivar` |
 | Horarios | `POST` y `GET /api/recursos/{recursoId}/horarios` (alta por varios días y listado), `POST /api/horarios/{id}/cerrar` |
 | Disponibilidad | `GET /api/recursos/{recursoId}/disponibilidad?fecha=AAAA-MM-DD` (turnos libres del día) |
-| Turnos | `POST /api/recursos/{recursoId}/turnos` (reservar), `GET /api/turnos/{id}`, `GET /api/turnos?usuarioId=` |
+| Turnos | `POST /api/recursos/{recursoId}/turnos` (reservar), `GET /api/turnos/{id}`, `GET /api/turnos?usuarioId=`, `POST /api/turnos/{id}/confirmar`, `/cancelar`, `/completar` y `/marcar-ausente` |
 
 Detalle de cada endpoint y de las reglas de negocio en el [README de `turno-service`](backend/turno-service/README.md).
 
@@ -156,7 +156,8 @@ Detalle de cada endpoint y de las reglas de negocio en el [README de `turno-serv
 - [x] Horarios con vigencia y precio en `turno-service`
 - [x] Cálculo de disponibilidad en `turno-service`
 - [x] Reservar y consultar turnos en `turno-service`
-- [ ] Estados del turno (confirmar, cancelar, ausente) en `turno-service`
+- [x] Estados del turno (confirmar, cancelar, completar, ausente) en `turno-service`
+- [ ] Tareas programadas en `turno-service` (vencimiento de turnos sin confirmar)
 - [ ] Baja lógica de usuarios y rol de dueño en `usuario-service`
 - [ ] Configuración del `api-gateway` con ruteo hacia ambos servicios
 - [ ] Autenticación y autorización con JWT, validado en el Gateway y en cada servicio

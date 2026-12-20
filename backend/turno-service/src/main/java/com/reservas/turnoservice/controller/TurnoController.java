@@ -43,8 +43,9 @@ public class TurnoController {
             description = """
                     Reserva un turno libre del recurso. Los datos del turno (fecha, inicio y fin) tienen que \
                     coincidir exactamente con uno de los que devuelve la disponibilidad. El precio no se envía: \
-                    se copia del turno libre al reservar, y el turno queda en estado SOLICITADO. \
-                    Si el turno no existe, ya fue ocupado o el recurso o su local están dados de baja, \
+                    se copia del turno libre al reservar. El turno queda SOLICITADO, salvo que ya no quede tiempo \
+                    para esperar la confirmación del local (según su política de plazo): en ese caso nace \
+                    CONFIRMADO. Si el turno no existe, ya fue ocupado o el recurso o su local están dados de baja, \
                     responde 409.""")
     @ApiResponses({
             @ApiResponse(
@@ -117,5 +118,102 @@ public class TurnoController {
         return turnoService.listarPorUsuario(usuarioId).stream()
                 .map(turnoMapper::toResponseDTO)
                 .toList();
+    }
+
+    @PostMapping("/turnos/{id}/confirmar")
+    @Operation(
+            summary = "Confirmar un turno",
+            description = """
+                    Pasa un turno SOLICITADO a CONFIRMADO. Solo se puede confirmar hasta cierta cantidad de \
+                    minutos antes del inicio, según la política del local o, si no define una, la del rubro.""")
+    @ApiResponses({
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "Turno confirmado",
+                    content = @Content(schema = @Schema(implementation = TurnoResponseDTO.class))),
+            @ApiResponse(
+                    responseCode = "404",
+                    description = "El turno no existe",
+                    content = @Content(schema = @Schema(implementation = ProblemDetail.class))),
+            @ApiResponse(
+                    responseCode = "409",
+                    description = "El turno no está SOLICITADO o el plazo para confirmar ya venció",
+                    content = @Content(schema = @Schema(implementation = ProblemDetail.class)))
+    })
+    public TurnoResponseDTO confirmar(@PathVariable Long id) {
+        return turnoMapper.toResponseDTO(turnoService.confirmar(id));
+    }
+
+    @PostMapping("/turnos/{id}/cancelar")
+    @Operation(
+            summary = "Cancelar un turno",
+            description = """
+                    Pasa un turno SOLICITADO o CONFIRMADO a CANCELADO y libera su lugar para que otra persona \
+                    pueda reservarlo. Solo se puede cancelar con una anticipación mínima, según la política del \
+                    local o, si no define una, la del rubro.""")
+    @ApiResponses({
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "Turno cancelado",
+                    content = @Content(schema = @Schema(implementation = TurnoResponseDTO.class))),
+            @ApiResponse(
+                    responseCode = "404",
+                    description = "El turno no existe",
+                    content = @Content(schema = @Schema(implementation = ProblemDetail.class))),
+            @ApiResponse(
+                    responseCode = "409",
+                    description = "El turno ya está en un estado final o falta menos que la anticipación mínima",
+                    content = @Content(schema = @Schema(implementation = ProblemDetail.class)))
+    })
+    public TurnoResponseDTO cancelar(@PathVariable Long id) {
+        return turnoMapper.toResponseDTO(turnoService.cancelar(id));
+    }
+
+    @PostMapping("/turnos/{id}/completar")
+    @Operation(
+            summary = "Completar un turno",
+            description = """
+                    Pasa un turno CONFIRMADO a COMPLETADO: el servicio se prestó y se cobró en el local. \
+                    Solo se puede una vez que el turno empezó.""")
+    @ApiResponses({
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "Turno completado",
+                    content = @Content(schema = @Schema(implementation = TurnoResponseDTO.class))),
+            @ApiResponse(
+                    responseCode = "404",
+                    description = "El turno no existe",
+                    content = @Content(schema = @Schema(implementation = ProblemDetail.class))),
+            @ApiResponse(
+                    responseCode = "409",
+                    description = "El turno no está CONFIRMADO o todavía no empezó",
+                    content = @Content(schema = @Schema(implementation = ProblemDetail.class)))
+    })
+    public TurnoResponseDTO completar(@PathVariable Long id) {
+        return turnoMapper.toResponseDTO(turnoService.completar(id));
+    }
+
+    @PostMapping("/turnos/{id}/marcar-ausente")
+    @Operation(
+            summary = "Marcar un turno como ausente",
+            description = """
+                    Pasa un turno CONFIRMADO a AUSENTE: el cliente no se presentó. Solo se puede una vez que \
+                    el turno empezó. El lugar sigue ocupado, porque ese momento ya pasó.""")
+    @ApiResponses({
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "Turno marcado como ausente",
+                    content = @Content(schema = @Schema(implementation = TurnoResponseDTO.class))),
+            @ApiResponse(
+                    responseCode = "404",
+                    description = "El turno no existe",
+                    content = @Content(schema = @Schema(implementation = ProblemDetail.class))),
+            @ApiResponse(
+                    responseCode = "409",
+                    description = "El turno no está CONFIRMADO o todavía no empezó",
+                    content = @Content(schema = @Schema(implementation = ProblemDetail.class)))
+    })
+    public TurnoResponseDTO marcarAusente(@PathVariable Long id) {
+        return turnoMapper.toResponseDTO(turnoService.marcarAusente(id));
     }
 }

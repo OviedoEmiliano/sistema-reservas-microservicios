@@ -1,6 +1,7 @@
 package com.reservas.turnoservice.service;
 
 import com.reservas.turnoservice.exception.ConflictoDeNegocioException;
+import com.reservas.turnoservice.exception.EntidadNoEncontradaException;
 import com.reservas.turnoservice.model.dto.TurnoLibreDTO;
 import com.reservas.turnoservice.model.dto.TurnoRequestDTO;
 import com.reservas.turnoservice.model.entity.Recurso;
@@ -11,6 +12,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -61,4 +64,15 @@ public class TurnoService {
         String mensaje = ex.getMostSpecificCause().getMessage();
         return mensaje != null && mensaje.contains(CONSTRAINT_SOLAPAMIENTO);
     }
+    @Transactional(readOnly = true)
+    public Turno obtener(Long id) {
+        return turnoRepository.findConRecursoById(id)
+                .orElseThrow(() -> new EntidadNoEncontradaException("Turno", id));
+    }
+
+    @Transactional(readOnly = true)
+    public List<Turno> listarPorUsuario(Long usuarioId) {
+        return turnoRepository.findByUsuarioIdOrderByFechaHoraInicioDesc(usuarioId);
+    }
+
 }

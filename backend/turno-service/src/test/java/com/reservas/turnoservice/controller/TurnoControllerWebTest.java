@@ -33,6 +33,8 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import java.util.List;
 
 @WebMvcTest(TurnoController.class)
 @Import(TurnoMapperImpl.class)
@@ -231,5 +233,89 @@ class TurnoControllerWebTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status").value(409))
                 .andExpect(jsonPath("$.detail").value("El turno no está disponible o ya fue ocupado"));
+    }
+
+    // ---------- GET /api/turnos/{id} ----------
+
+    @Test
+    void obtener_conUnIdExistente_devuelve200ConElTurno() throws Exception {
+        when(turnoService.obtener(10L)).thenReturn(turnoReservado());
+
+        mockMvc.perform(get("/api/turnos/10"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.id").value(10))
+                .andExpect(jsonPath("$.recursoId").value(1))
+                .andExpect(jsonPath("$.recursoNombre").value("Cancha 1"))
+                .andExpect(jsonPath("$.usuarioId").value(5))
+                .andExpect(jsonPath("$.fecha").value("2030-03-04"))
+                .andExpect(jsonPath("$.inicio").value("2030-03-04T19:00:00"))
+                .andExpect(jsonPath("$.fin").value("2030-03-04T20:00:00"))
+                .andExpect(jsonPath("$.estado").value("SOLICITADO"))
+                .andExpect(jsonPath("$.precio").value(40000.0));
+    }
+
+    @Test
+    void obtener_conUnIdInexistente_devuelve404() throws Exception {
+        when(turnoService.obtener(99L)).thenThrow(EntidadNoEncontradaException.class);
+
+        mockMvc.perform(get("/api/turnos/99"))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(404));
+    }
+
+    @Test
+    void obtener_conUnIdNoNumerico_devuelve400() throws Exception {
+        mockMvc.perform(get("/api/turnos/abc"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(turnoService);
+    }
+
+    // ---------- GET /api/turnos?usuarioId= ----------
+
+    @Test
+    void listarPorUsuario_devuelveLosTurnosDelUsuarioEnElOrdenDelService() throws Exception {
+        Turno otro = turnoReservado();
+        ReflectionTestUtils.setField(otro, "id", 11L);
+        when(turnoService.listarPorUsuario(5L)).thenReturn(List.of(turnoReservado(), otro));
+
+        mockMvc.perform(get("/api/turnos").param("usuarioId", "5"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(10))
+                .andExpect(jsonPath("$[1].id").value(11))
+                .andExpect(jsonPath("$[0].recursoNombre").value("Cancha 1"));
+
+        verify(turnoService).listarPorUsuario(5L);
+    }
+
+    @Test
+    void listarPorUsuario_sinTurnos_devuelve200ConListaVacia() throws Exception {
+        when(turnoService.listarPorUsuario(5L)).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/turnos").param("usuarioId", "5"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$").isEmpty());
+    }
+
+    @Test
+    void listarPorUsuario_sinUsuarioId_devuelve400() throws Exception {
+        mockMvc.perform(get("/api/turnos"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(400));
+
+        verifyNoInteractions(turnoService);
+    }
+
+    @Test
+    void listarPorUsuario_conUsuarioIdNoNumerico_devuelve400() throws Exception {
+        mockMvc.perform(get("/api/turnos").param("usuarioId", "abc"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(turnoService);
     }
 }

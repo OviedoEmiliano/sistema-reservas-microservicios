@@ -125,7 +125,7 @@ class DisponibilidadControllerWebTest {
     @Test
     void turnosLibres_conRecursoInexistente_devuelve404() throws Exception {
         when(disponibilidadService.turnosLibres(99L, LUNES))
-                .thenThrow(new EntidadNoEncontradaException("No existe el recurso con id", 99L));
+                .thenThrow(new EntidadNoEncontradaException("Recurso", 99L));
 
         mockMvc.perform(get("/api/recursos/99/disponibilidad").param("fecha", "2027-03-15"))
                 .andExpect(status().isNotFound())

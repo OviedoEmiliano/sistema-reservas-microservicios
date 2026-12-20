@@ -63,6 +63,7 @@ public class Local {
                 ? minutosAnticipacionCancelacion
                 : rubro.getMinutosAnticipacionCancelacion();
     }
+
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;

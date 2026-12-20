@@ -12,7 +12,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
+import java.time.LocalDateTime;
+import java.time.Clock;
 import java.util.List;
 
 @Service
@@ -25,6 +26,7 @@ public class TurnoService {
     private final DisponibilidadService disponibilidadService;
     private final RecursoRepository recursoRepository;
     private final TurnoRepository turnoRepository;
+    private final Clock clock;
 
     /**
      * Reserva un turno que tiene que coincidir exactamente con uno de los que devuelve la disponibilidad.
@@ -73,6 +75,60 @@ public class TurnoService {
     @Transactional(readOnly = true)
     public List<Turno> listarPorUsuario(Long usuarioId) {
         return turnoRepository.findByUsuarioIdOrderByFechaHoraInicioDesc(usuarioId);
+    }
+
+    // ---------- cambios de estado ----------
+
+    @Transactional
+    public Turno confirmar(Long id) {
+        Turno turno = obtenerParaModificar(id);
+        turno.confirmar(); // 409 si el estado no lo permite
+        int limite = turno.getRecurso().getLocal().getMinutosLimiteConfirmacionEfectivo();
+        if (ahora().isAfter(turno.getFechaHoraInicio().minusMinutes(limite))) {
+            throw new ConflictoDeNegocioException("El plazo para confirmar el turno ya venció");
+        }
+        return turno;
+    }
+
+    @Transactional
+    public Turno cancelar(Long id) {
+        Turno turno = obtenerParaModificar(id);
+        turno.cancelar(); // 409 si el estado no lo permite
+        int anticipacion = turno.getRecurso().getLocal().getMinutosAnticipacionCancelacionEfectivo();
+        if (ahora().isAfter(turno.getFechaHoraInicio().minusMinutes(anticipacion))) {
+            throw new ConflictoDeNegocioException(
+                    "El turno solo se puede cancelar con al menos " + anticipacion + " minutos de anticipación");
+        }
+        return turno;
+    }
+
+    @Transactional
+    public Turno completar(Long id) {
+        Turno turno = obtenerParaModificar(id);
+        turno.completar(); // 409 si el estado no lo permite
+        if (ahora().isBefore(turno.getFechaHoraInicio())) {
+            throw new ConflictoDeNegocioException("No se puede completar un turno que todavía no empezó");
+        }
+        return turno;
+    }
+
+    @Transactional
+    public Turno marcarAusente(Long id) {
+        Turno turno = obtenerParaModificar(id);
+        turno.marcarAusente(); // 409 si el estado no lo permite
+        if (ahora().isBefore(turno.getFechaHoraInicio())) {
+            throw new ConflictoDeNegocioException("No se puede marcar como ausente un turno que todavía no empezó");
+        }
+        return turno;
+    }
+
+    private Turno obtenerParaModificar(Long id) {
+        return turnoRepository.findConRecursoById(id)
+                .orElseThrow(() -> new EntidadNoEncontradaException("Turno", id));
+    }
+
+    private LocalDateTime ahora() {
+        return LocalDateTime.now(clock);
     }
 
 }
